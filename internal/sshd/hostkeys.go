@@ -8,6 +8,7 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"encoding/binary"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"os"
@@ -25,6 +26,10 @@ const (
 	AlgoECDSA   = ssh.KeyAlgoECDSA256
 	AlgoRSA     = ssh.KeyAlgoRSA
 )
+
+// algoDSA is the name of the DSA key algorithm, which is refused as a
+// host key.
+const algoDSA = "ssh-dss"
 
 // MinRSABits is the shortest RSA host key accepted.
 const MinRSABits = 2048
@@ -65,6 +70,12 @@ func ParseHostKeys(paths []string) (*HostKeys, error) {
 			problems = append(problems, path+": "+err.Error())
 			continue
 		}
+		if algo := declaredKeyAlgorithm(raw); algo != "" {
+			if problem := checkHostKeyType(algo); problem != "" {
+				problems = append(problems, path+": "+problem)
+				continue
+			}
+		}
 		signer, err := ssh.ParsePrivateKey(raw)
 		if err != nil {
 			problems = append(problems, path+": "+err.Error())
@@ -88,17 +99,98 @@ func ParseHostKeys(paths []string) (*HostKeys, error) {
 
 // checkHostKey reports why a key may not be a host key, or "".
 func checkHostKey(pub ssh.PublicKey) string {
-	switch pub.Type() {
-	case AlgoED25519, AlgoECDSA, ssh.KeyAlgoECDSA384, ssh.KeyAlgoECDSA521:
-		return ""
-	case AlgoRSA:
+	if problem := checkHostKeyType(pub.Type()); problem != "" {
+		return problem
+	}
+	if pub.Type() == AlgoRSA {
 		if bits := rsaBits(pub); bits < MinRSABits {
 			return fmt.Sprintf("an RSA host key must be at least %d bits, this one is %d", MinRSABits, bits)
 		}
+	}
+	return ""
+}
+
+// checkHostKeyType reports why an algorithm is not a host key algorithm,
+// or "".
+func checkHostKeyType(algo string) string {
+	switch algo {
+	case AlgoED25519, AlgoECDSA, ssh.KeyAlgoECDSA384, ssh.KeyAlgoECDSA521, AlgoRSA:
 		return ""
 	default:
-		return pub.Type() + " is not a host key algorithm; use ssh-ed25519, ecdsa-sha2-nistp256, nistp384, or nistp521, or ssh-rsa"
+		return algo + " is not a host key algorithm; use ssh-ed25519, ecdsa-sha2-nistp256, nistp384, or nistp521, or ssh-rsa"
 	}
+}
+
+// opensshKeyMagic opens the body of an OpenSSH-format private key file.
+const opensshKeyMagic = "openssh-key-v1\x00"
+
+// declaredKeyAlgorithm is the SSH algorithm name a private key file
+// declares, read from the file itself so that the answer does not depend
+// on the SSH library being willing to parse the key. It is "" when the
+// file declares none that is recognized, which leaves the file to the
+// library's parser and its error.
+//
+// Two formats are read: the OpenSSL DSA and EC and RSA PEM blocks, which
+// name the algorithm in the block type, and the OpenSSH format, whose
+// public half is stored unencrypted ahead of the private half.
+func declaredKeyAlgorithm(raw []byte) string {
+	block, _ := pem.Decode(raw)
+	if block == nil {
+		return ""
+	}
+	switch block.Type {
+	case "DSA PRIVATE KEY":
+		return algoDSA
+	case "OPENSSH PRIVATE KEY":
+		return opensshPublicKeyType(block.Bytes)
+	default:
+		return ""
+	}
+}
+
+// opensshPublicKeyType is the key type of the first public key in an
+// OpenSSH private key body, or "" when the body is not laid out as
+// PROTOCOL.key describes.
+func opensshPublicKeyType(body []byte) string {
+	rest, ok := bytes.CutPrefix(body, []byte(opensshKeyMagic))
+	if !ok {
+		return ""
+	}
+	// The cipher name, the KDF name, and the KDF options come first, then
+	// the number of keys and the first public key blob.
+	var fields [3][]byte
+	for i := range fields {
+		s, r, ok := readString(rest)
+		if !ok {
+			return ""
+		}
+		fields[i], rest = s, r
+	}
+	if len(rest) < 4 || binary.BigEndian.Uint32(rest) == 0 {
+		return ""
+	}
+	blob, _, ok := readString(rest[4:])
+	if !ok {
+		return ""
+	}
+	name, _, ok := readString(blob)
+	if !ok {
+		return ""
+	}
+	return string(name)
+}
+
+// readString reads one SSH wire string and returns it with the rest.
+func readString(b []byte) (s, rest []byte, ok bool) {
+	if len(b) < 4 {
+		return nil, nil, false
+	}
+	n := binary.BigEndian.Uint32(b)
+	b = b[4:]
+	if uint64(n) > uint64(len(b)) {
+		return nil, nil, false
+	}
+	return b[:n], b[n:], true
 }
 
 // rsaBits is the modulus size of an RSA public key, or 0 when the key

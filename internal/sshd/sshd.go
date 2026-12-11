@@ -34,6 +34,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/crypto/ssh"
@@ -104,7 +105,6 @@ type Options struct {
 
 // Server is the node's SSH listener.
 type Server struct {
-	cfg       *ssh.ServerConfig
 	hostKeys  *HostKeys
 	keys      *Resolver
 	guard     *auth.Guard
@@ -219,15 +219,6 @@ func New(o Options) (*Server, error) {
 		set = metrics.Register(nil)
 	}
 	s.sessions, s.auths = set.SSHSessions, set.SSHAuth
-	s.cfg = &ssh.ServerConfig{
-		ServerVersion:           ServerVersion,
-		MaxAuthTries:            MaxAuthTries,
-		PublicKeyAuthAlgorithms: ClientKeyAlgorithms,
-		PublicKeyCallback:       s.authenticate,
-	}
-	for _, signer := range o.HostKeys.Presented() {
-		s.cfg.AddHostKey(signer)
-	}
 	return s, nil
 }
 
@@ -256,6 +247,39 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 	}
 }
 
+// connConfig is the server configuration for one connection, with a key
+// callback that counts this connection's lookups. The
+// library's own limit on public key attempts is not relied on, because
+// rejected key queries do not all count toward it, so the bound is
+// enforced where a key is resolved.
+func (s *Server) connConfig(ctx context.Context, nc net.Conn) *ssh.ServerConfig {
+	// A lookup is not cut short by the listener's stop: the drain lets a
+	// connection in flight finish.
+	ctx = context.WithoutCancel(ctx)
+	var lookups atomic.Int32
+	cfg := &ssh.ServerConfig{
+		ServerVersion:           ServerVersion,
+		MaxAuthTries:            MaxAuthTries,
+		PublicKeyAuthAlgorithms: ClientKeyAlgorithms,
+	}
+	for _, signer := range s.hostKeys.Presented() {
+		cfg.AddHostKey(signer)
+	}
+	cfg.PublicKeyCallback = func(conn ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
+		if lookups.Add(1) > MaxAuthTries {
+			// The offer costs no lookup and the connection ends, so a
+			// client cannot keep offering keys.
+			s.auths.Inc(map[string]string{"result": "too_many_keys"})
+			if err := nc.Close(); err != nil {
+				s.logger.DebugContext(ctx, "closing a connection past its key limit", "remote", conn.RemoteAddr().String(), "error", err)
+			}
+			return nil, errKeyRefused
+		}
+		return s.authenticate(ctx, conn, key)
+	}
+	return cfg
+}
+
 // authenticate resolves an offered public key to a subject. It decides
 // identity and nothing else: what the subject may do is the authorizer's
 // answer once the exec names a service and a repository.
@@ -263,8 +287,8 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 // The SSH user name is not read. `git` is a convention and any name is
 // accepted, because reading it would create a second identity input that
 // contradicts the fingerprint the key store resolved.
-func (s *Server) authenticate(conn ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), KeysTimeout)
+func (s *Server) authenticate(ctx context.Context, conn ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
+	ctx, cancel := context.WithTimeout(ctx, KeysTimeout)
 	defer cancel()
 	answer, err := s.keys.Resolve(ctx, key)
 	if err != nil {
@@ -312,7 +336,7 @@ func (s *Server) handle(ctx context.Context, nc net.Conn) {
 	// connection is authenticated, because a clone is as long as the
 	// client's link makes it.
 	_ = nc.SetDeadline(time.Now().Add(s.handshake))
-	conn, chans, reqs, err := ssh.NewServerConn(nc, s.cfg)
+	conn, chans, reqs, err := ssh.NewServerConn(nc, s.connConfig(ctx, nc))
 	if err != nil {
 		s.logger.DebugContext(ctx, "ssh handshake failed", "remote", nc.RemoteAddr().String(), "error", err)
 		return

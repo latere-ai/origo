@@ -58,8 +58,8 @@ func TestHostKeysAreRefusedByAlgorithmAndSize(t *testing.T) {
 	if got := algosOf(keys.Presented()); len(got) != 4 {
 		t.Errorf("presented = %v, want one per algorithm", got)
 	}
-	// An algorithm outside the set is refused by name. ssh-dss is the
-	// one x/crypto still parses and MarshalPrivateKey cannot write, so
+	// An algorithm outside the set is refused by name, whether or not
+	// x/crypto can parse it. ssh-dss is one x/crypto cannot write, so
 	// testdata/ssh-dss.pem is a checked-in OpenSSL-format key of that
 	// type (generated once with crypto/dsa; it guards nothing).
 	missing := filepath.Join(dir, "absent")

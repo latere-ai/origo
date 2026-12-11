@@ -17,6 +17,10 @@ committed: the commit log already holds that.
   The build image is now pinned to a Go 1.27.5 image. Its pin had stayed on Go
   1.27.1 since September, so the earlier toolchain updates never reached the
   released binary.
+- The server now bounds public-key attempts per connection (three keys
+  looked up, then the connection ends) and refuses DSA host keys with its
+  own message at start-up. The SSH library it builds on stopped doing both
+  the old way, so nothing changes for clients or for existing host keys.
 
 ## v0.17.2 - 2026-11-15
 
