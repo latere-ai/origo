@@ -10,6 +10,14 @@ committed: the commit log already holds that.
 
 ## Unreleased
 
+### Changed
+
+- Built with Go 1.27.5 and `golang.org/x/net` v0.64.0, which fix GO-2026-7037,
+  GO-2026-7038, GO-2026-7039, GO-2026-7049, GO-2026-7051, and GO-2026-7052.
+  The build image is now pinned to a Go 1.27.5 image. Its pin had stayed on Go
+  1.27.1 since September, so the earlier toolchain updates never reached the
+  released binary.
+
 ## v0.17.2 - 2026-11-15
 
 - **v0.17.0 is published with this release.** The release of v0.17.1 also
