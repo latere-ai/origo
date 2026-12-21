@@ -253,13 +253,11 @@ func ValidRefName(name string) bool {
 	return true
 }
 
-// ValidSHA reports whether s is an object id: every repository is SHA-1,
-// so 40 lower-case hexadecimal characters.
-func ValidSHA(s string) bool { return shaRe.MatchString(s) }
+func validSHA(s string) bool { return shaRe.MatchString(s) }
 
 // validRefValue accepts an object id, or a symbolic target for HEAD.
 func validRefValue(ref, v string) bool {
-	if ValidSHA(v) {
+	if validSHA(v) {
 		return true
 	}
 	if ref == "HEAD" && strings.HasPrefix(v, "ref: ") {

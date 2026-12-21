@@ -201,6 +201,11 @@ func TestCommitsWritesOneEntryAndRefusesStaleHead(t *testing.T) {
 	if details(out)["ref"] != "refs/heads/main" || details(out)["expected"] != o.main || details(out)["actual"] != created {
 		t.Fatalf("stale details: %v", details(out))
 	}
+	// So is a well-formed SHA-256 name, which no branch here is at.
+	status, out = o.post("commits", strings.Replace(body, o.main, strings.Repeat("a", 64), 1))
+	if status != 409 || code(out) != contract.CodeNonFastForward {
+		t.Fatalf("a SHA-256 head: %d %v", status, out)
+	}
 
 	// A request without an author names the field.
 	status, out = o.post("commits", `{"branch":"main","expected_head":"`+created+`","message":"x","changes":[{"path":"x","content":"`+b64("x")+`"}]}`)

@@ -234,6 +234,23 @@ func opBranch(name string) (string, bool) {
 	return full, true
 }
 
+// validSHA reports whether a value is an object id as the request may
+// carry one: hexadecimal of a whole SHA-1 or SHA-256 name. The log's own
+// rule is SHA-1 alone, because every repository is; a SHA-256 name here is
+// well formed and answered as an object the repository does not hold.
+func validSHA(s string) bool {
+	if len(s) != 40 && len(s) != 64 {
+		return false
+	}
+	for i := range len(s) {
+		c := s[i]
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
+}
+
 // validRevision is the rule for a name a request hands to git as a
 // revision: no leading dash, no option, and short enough to be a name.
 func validRevision(s string) bool {
@@ -268,7 +285,7 @@ func (h *Handler) validateCommon(w http.ResponseWriter, c *common) (string, bool
 		invalid(w, "message is at most 64 KiB", "message")
 		return "", false
 	}
-	if c.ExpectedHead != nil && !wal.ValidSHA(*c.ExpectedHead) {
+	if c.ExpectedHead != nil && !validSHA(*c.ExpectedHead) {
 		invalid(w, "expected_head must be a whole object id", "expected_head")
 		return "", false
 	}
@@ -395,7 +412,7 @@ func checkChange(c change) ([]byte, string) {
 		return nil, ReasonMode
 	}
 	if c.ContentRef != "" {
-		if !wal.ValidSHA(c.ContentRef) {
+		if !validSHA(c.ContentRef) {
 			return nil, ReasonContent
 		}
 		return nil, ""
@@ -483,7 +500,7 @@ func (h *Handler) opPick(w http.ResponseWriter, r *http.Request, name string) {
 		return
 	}
 	for _, c := range req.Commits {
-		if !wal.ValidSHA(c) {
+		if !validSHA(c) {
 			invalid(w, "commits holds whole object ids", "commits")
 			return
 		}
