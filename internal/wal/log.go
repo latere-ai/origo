@@ -279,9 +279,8 @@ func (l *Log) highestIndex(ctx context.Context, repo string) (uint64, bool, erro
 			if seq, ok := ParseIndexKey(o.Key[len(l.RepoPrefix(repo)):]); ok {
 				best, found = seq, true
 			}
-			after = o.Key
 		}
-		if !res.Truncated || len(res.Objects) == 0 {
+		if after = res.Next(); after == "" {
 			return best, found, nil
 		}
 	}

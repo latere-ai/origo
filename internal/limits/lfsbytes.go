@@ -86,24 +86,9 @@ func (c *LFSBytes) list(ctx context.Context, repo string) (int64, error) {
 		for _, o := range res.Objects {
 			total += o.Size
 		}
-		if !res.Truncated {
+		if after = res.Next(); after == "" {
 			return total, nil
 		}
-		next := after
-		if n := len(res.Objects); n > 0 {
-			next = res.Objects[n-1].Key
-		}
-		// A page may be all prefixes; continue after the last of them,
-		// the way wal.Log.Repos does.
-		for _, p := range res.Prefixes {
-			if p+"~" > next {
-				next = p + "~"
-			}
-		}
-		if next == after {
-			return total, nil
-		}
-		after = next
 	}
 }
 

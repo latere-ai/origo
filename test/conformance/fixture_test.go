@@ -214,9 +214,8 @@ func list(t *testing.T, store wal.Store, prefix string) []string {
 		}
 		for _, o := range page.Objects {
 			keys = append(keys, o.Key)
-			after = o.Key
 		}
-		if !page.Truncated || len(page.Objects) == 0 {
+		if after = page.Next(); after == "" {
 			return keys
 		}
 	}

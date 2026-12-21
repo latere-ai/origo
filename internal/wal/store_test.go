@@ -289,6 +289,36 @@ func TestMemStoreFaultsAndHelpers(t *testing.T) {
 	}
 }
 
+// TestListPagesEndInAKeyOrAPrefix: a delimited listing walked by Next, one
+// entry a page, answers every object and every prefix once and ends.
+func TestListPagesEndInAKeyOrAPrefix(t *testing.T) {
+	ctx := context.Background()
+	m := NewMemStore()
+	for _, k := range []string{"d/a", "d/b/x", "d/b/~y", "d/b/\u00e9", "d/c", "d/e/x"} {
+		if _, err := m.Put(ctx, k, BytesBody(nil)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var got []string
+	opts := ListOptions{Prefix: "d/", Delimiter: "/", Max: 1}
+	for range 10 {
+		res, err := m.List(ctx, opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, o := range res.Objects {
+			got = append(got, o.Key)
+		}
+		got = append(got, res.Prefixes...)
+		if opts.StartAfter = res.Next(); opts.StartAfter == "" {
+			break
+		}
+	}
+	if want := "d/a d/b/ d/c d/e/"; strings.Join(got, " ") != want {
+		t.Fatalf("walked %v, want %s", got, want)
+	}
+}
+
 func TestFileBodyHashesOnce(t *testing.T) {
 	path := t.TempDir() + "/pack"
 	if err := os.WriteFile(path, []byte("hello"), 0o644); err != nil {

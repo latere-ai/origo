@@ -89,9 +89,8 @@ func (m *Manager) requests(ctx context.Context) ([]string, error) {
 			if id := strings.TrimPrefix(o.Key, prefix); wal.ValidID(id) {
 				ids = append(ids, id)
 			}
-			after = o.Key
 		}
-		if !res.Truncated || len(res.Objects) == 0 {
+		if after = res.Next(); after == "" {
 			return ids, nil
 		}
 	}

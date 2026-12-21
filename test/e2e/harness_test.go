@@ -138,9 +138,8 @@ func (s *stack) keys(t *testing.T, id, sub string) []string {
 		}
 		for _, o := range res.Objects {
 			out = append(out, strings.TrimPrefix(o.Key, s.log.RepoPrefix(id)))
-			after = o.Key
 		}
-		if !res.Truncated || len(res.Objects) == 0 {
+		if after = res.Next(); after == "" {
 			return out
 		}
 	}

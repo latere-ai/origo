@@ -143,10 +143,9 @@ func PackReleaseFixture(ctx context.Context, store wal.Store, logPrefix string, 
 			if err := writeEntry(tw, fixtureObjects+strings.TrimPrefix(o.Key, prefix), data); err != nil {
 				return err
 			}
-			after = o.Key
 			n++
 		}
-		if !page.Truncated || len(page.Objects) == 0 {
+		if after = page.Next(); after == "" {
 			break
 		}
 	}
@@ -243,9 +242,8 @@ func DeletePrefix(ctx context.Context, store wal.Store, prefix string) error {
 			if err := store.Delete(ctx, o.Key); err != nil {
 				return err
 			}
-			after = o.Key
 		}
-		if !page.Truncated || len(page.Objects) == 0 {
+		if after = page.Next(); after == "" {
 			return nil
 		}
 	}

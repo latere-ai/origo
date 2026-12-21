@@ -292,10 +292,9 @@ func (s *Sweeper) listPrefix(ctx context.Context) ([]wal.Object, error) {
 			return nil, err
 		}
 		out = append(out, res.Objects...)
-		if !res.Truncated || len(res.Objects) == 0 {
+		if after = res.Next(); after == "" {
 			return out, nil
 		}
-		after = res.Objects[len(res.Objects)-1].Key
 	}
 }
 

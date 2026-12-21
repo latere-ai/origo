@@ -58,6 +58,16 @@ type ListResult struct {
 	Truncated bool
 }
 
+// Next is the StartAfter of the page after this one, and "" when this is
+// the last.
+func (r ListResult) Next() string {
+	page := s3.ListResult{Prefixes: r.Prefixes, Truncated: r.Truncated}
+	if n := len(r.Objects); n > 0 {
+		page.Objects = []s3.Object{{Key: r.Objects[n-1].Key}}
+	}
+	return page.Next()
+}
+
 // Store is the object storage the log runs on. Every method is one
 // request; the Log composes them.
 type Store interface {
