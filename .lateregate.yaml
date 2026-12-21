@@ -168,7 +168,6 @@ e2e:
       ORIGO_TEST_S3_KEY: "${minio.access_key}"
       ORIGO_TEST_S3_SECRET: "${minio.secret_key}"
       ORIGO_TEST_S3_PATH_STYLE: "1"
-    timeout: 20m
   # Spec 018's install job: docs/install.md is walked against a bare kind
   # cluster with Cilium, from images built out of this tree, and the
   # conformance contract is run against the installation it produces. The
