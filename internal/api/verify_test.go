@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"latere.ai/x/origo/internal/auth"
 	"latere.ai/x/origo/internal/contract"
@@ -320,5 +321,46 @@ func TestVerifyReadsTheCurrentCopy(t *testing.T) {
 	res := verifyResultOf(t, out)
 	if res.Objects.Origo == 0 || res.Refs.Origo == 0 {
 		t.Fatalf("the copy was not materialized from the log: %+v", res)
+	}
+}
+
+// TestVerifyKeepsWhatLandedMeanwhile: a freeze and a rename that land
+// while the source is read stay in the metadata, beside the verdict.
+func TestVerifyKeepsWhatLandedMeanwhile(t *testing.T) {
+	stub, egress := importStub(t)
+	h := newHarness(t, egress, withNow(fixedClock()))
+	h.create(repoA, "acme", "app")
+	src := sourceURL(t, stub, "fixture")
+	stub.Hold()
+	defer stub.Release()
+	type answer struct {
+		status int
+		out    map[string]any
+	}
+	verified := make(chan answer, 1)
+	go func() {
+		status, out := h.do("POST", "/v1/repos/"+repoA+"/verify", `{"source":"`+src+`","token":"`+stub.Token()+`"}`)
+		verified <- answer{status, out}
+	}()
+	deadline := time.Now().Add(10 * time.Second)
+	for len(stub.Requests()) == 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("the verification never reached the source")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if status, out := h.do("POST", "/v1/repos/"+repoA+"/freeze", ""); status != 200 {
+		t.Fatalf("freeze: %d %v", status, out)
+	}
+	if status, out := h.do("PATCH", "/v1/repos/"+repoA, `{"slug":"renamed"}`); status != 200 {
+		t.Fatalf("rename: %d %v", status, out)
+	}
+	stub.Release()
+	if a := <-verified; a.status != 200 || a.out["equal"] != false {
+		t.Fatalf("verify: %d %v", a.status, a.out)
+	}
+	_, out := h.do("GET", "/v1/repos/"+repoA, "")
+	if out["frozen_at"] == nil || out["slug"] != "renamed" || out["verified_equal"] != false || out["verified_at"] == nil {
+		t.Fatalf("the repository after the verification: %v", out)
 	}
 }

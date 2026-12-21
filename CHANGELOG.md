@@ -47,6 +47,10 @@ committed: the commit log already holds that.
   out. A repository held by such an import is freed the next time its
   import state is read.
 
+- **A freeze or a rename during a verification stays.** `verify` compares
+  for up to 30 seconds and had then written back the repository's settings
+  as it found them at the start.
+
 ## v0.17.3 - 2026-12-12
 
 ### Changed

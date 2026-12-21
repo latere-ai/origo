@@ -111,7 +111,13 @@ func (h *Handler) verify(w http.ResponseWriter, r *http.Request) {
 	result.Equal = len(result.Refs.Differing) == 0
 
 	// The verdict is the state origod migrate resumes from, so it is
-	// written before the answer and before the event.
+	// written before the answer and before the event. The metadata is read
+	// again for it: the comparison can take the whole read budget, and a
+	// freeze, a rename, or an import that landed meanwhile stays.
+	if m, err = h.log.ReadMeta(r.Context(), m.ID); err != nil {
+		h.storageError(w, r, err)
+		return
+	}
 	m.VerifiedAt, m.VerifiedEqual = &result.CheckedAt, &result.Equal
 	if err := h.log.WriteMeta(r.Context(), m); err != nil {
 		h.storageError(w, r, err)

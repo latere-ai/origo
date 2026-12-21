@@ -128,10 +128,11 @@ func (l *Log) ReadMeta(ctx context.Context, id string) (*Meta, error) {
 }
 
 // WriteMeta rewrites a repository's metadata, unconditionally: the
-// object is the one place the administration state of spec 019 lives,
-// and two writers that overlap both land, which is what makes an import
-// lease decided by the log's own commit rather than by this write.
-// UpdatedAt is stamped here.
+// object is the one place the administration state of spec 019 lives, and
+// of two writers that overlap the later one replaces every field the
+// earlier one set. A caller therefore reads the metadata just before it
+// writes, and an import lease is decided by the log's own commit rather
+// than by this write. UpdatedAt is stamped here.
 func (l *Log) WriteMeta(ctx context.Context, m *Meta) error {
 	if !ValidID(m.ID) {
 		return errors.New("wal: invalid repository id")
