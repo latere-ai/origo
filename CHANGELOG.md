@@ -73,6 +73,9 @@ committed: the commit log already holds that.
   storage failure during it could leave some of the objects in the bucket
   for good and the repository without its 410 `gone`.
 
+- **An LFS object that was verified stays.** A later `verify` with another
+  size is still a 422, and now changes nothing in the repository.
+
 ## v0.17.3 - 2026-12-12
 
 ### Changed

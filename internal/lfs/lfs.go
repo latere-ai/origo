@@ -554,7 +554,8 @@ type verifyRequest struct {
 }
 
 // verify completes an upload: the stored object must exist with the
-// declared size, and then the marker is written. The hash is not
+// declared size, and then the marker is written. An object of another
+// size is refused, and deleted unless it is verified already. The hash is not
 // checked, because computing it would read the whole object through the
 // node, which the presigned transfer exists to avoid. An object whose
 // bytes do not match its oid is what the client's own git lfs refuses
@@ -589,7 +590,14 @@ func (h *Handler) verify(w http.ResponseWriter, r *http.Request) {
 		return
 	case o.Size != req.Size:
 		h.logger.InfoContext(r.Context(), "lfs verify: size mismatch", "repo", id, "oid", req.OID, "declared", req.Size, "stored", o.Size)
-		if err := h.store.Delete(r.Context(), h.objectKey(id, req.OID)); err != nil {
+		// Only an upload that never completed is removed. An object with
+		// a marker is content of the repository, whatever size a later
+		// request declares for it.
+		_, err := h.store.Head(r.Context(), h.markerKey(id, req.OID))
+		if errors.Is(err, wal.ErrNotFound) {
+			err = h.store.Delete(r.Context(), h.objectKey(id, req.OID))
+		}
+		if err != nil {
 			h.logger.ErrorContext(r.Context(), "lfs mismatched object not deleted", "repo", id, "oid", req.OID, "error", err)
 		}
 		h.fail(w, r, contract.Refuse(http.StatusUnprocessableEntity, contract.CodeLFSObjectMismatch, nil))

@@ -337,6 +337,12 @@ func TestVerifyRefusesASizeMismatch(t *testing.T) {
 	if m.Size != int64(len(data)) || !m.At.Equal(e.now) || m.Subject != "dev" {
 		t.Errorf("marker %+v", m)
 	}
+
+	// A verified object is refused under another size and stays.
+	decodeError(t, e.do("POST", verifyPath, fmt.Sprintf(`{"oid":%q,"size":3}`, oid)), contract.Refuse(http.StatusUnprocessableEntity, contract.CodeLFSObjectMismatch, nil))
+	if _, ok := e.bucket.Get(e.key("lfs/" + oid)); !ok {
+		t.Error("a verify of another size deleted the verified object")
+	}
 }
 
 // TestVerifyIsAWrite is spec 007's action mapping on the LFS routes:
