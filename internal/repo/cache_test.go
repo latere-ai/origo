@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -684,6 +685,39 @@ func TestGitErrorsAndCorruptionMarkers(t *testing.T) {
 type failingReader struct{}
 
 func (failingReader) Read([]byte) (int, error) { return 0, errors.New("read failed") }
+
+// TestAFailedFetchAlwaysEndsTheApply: the indexer waits for entries that
+// will never be spooled once a worker failed, so the failure has to wake
+// it whenever it comes. Many applies run at once, because the moment that
+// matters is the one between the indexer's check and its wait.
+func TestAFailedFetchAlwaysEndsTheApply(t *testing.T) {
+	h := newHarness(t, func(o *Options) { o.Workers = 1 })
+	refused := errors.New("bucket gone")
+	h.store.SetFault(func(op, _ string) error { return refused })
+	entries := make([]wal.IndexEntry, 8)
+	for i := range entries {
+		entries[i] = wal.IndexEntry{Seq: uint64(i + 1), Key: "wal/x", Kind: wal.KindPush} //nolint:gosec // a small index
+	}
+	var wg sync.WaitGroup
+	for range 4 * runtime.GOMAXPROCS(0) {
+		wg.Go(func() {
+			r := &Repo{ID: repoA, Dir: t.TempDir()}
+			for range 1000 {
+				if err := h.cache.applyEntries(context.Background(), r, entries); !errors.Is(err, refused) {
+					t.Errorf("apply: %v", err)
+					return
+				}
+			}
+		})
+	}
+	ended := make(chan struct{})
+	go func() { defer close(ended); wg.Wait() }()
+	select {
+	case <-ended:
+	case <-time.After(time.Minute):
+		t.Fatal("an apply whose fetch failed never returned")
+	}
+}
 
 // TestWorkerErrorIsNotMaskedByTheCancelledIndexer: a worker's failure
 // cancels the indexer, which may be running git on an earlier batch,

@@ -773,6 +773,14 @@ func (c *Cache) applyEntries(ctx context.Context, r *Repo, entries []wal.IndexEn
 			}
 		}
 	}()
+	// The indexer waits on the context as much as on the spool: a worker
+	// that failed, or a caller that left, ends it. The lock keeps the wake
+	// from falling between its check and its wait.
+	defer context.AfterFunc(ctx, func() {
+		mu.Lock()
+		defer mu.Unlock()
+		cond.Broadcast()
+	})()
 	next := make(chan int)
 	var wg sync.WaitGroup
 	for range min(c.workers, len(entries)) {
@@ -846,7 +854,6 @@ func (c *Cache) applyEntries(ctx context.Context, r *Repo, entries []wal.IndexEn
 		return nil
 	}()
 	cancel()
-	cond.Broadcast()
 	wg.Wait()
 	// A worker's failure cancels the context, and the indexer may have
 	// been running git on an earlier batch, or another worker fetching

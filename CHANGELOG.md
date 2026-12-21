@@ -60,6 +60,10 @@ committed: the commit log already holds that.
   answer is a 413 for that object, and the quota of a batch is measured
   over the objects that can be uploaded.
 
+- **A failed read while a node catches up always ends the request.** It
+  could leave the request, and every later one for that repository on that
+  node, waiting for good.
+
 ## v0.17.3 - 2026-12-12
 
 ### Changed
