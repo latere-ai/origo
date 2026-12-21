@@ -30,6 +30,10 @@ committed: the commit log already holds that.
   during that request left the node refusing storage until it restarted;
   the node now tests again 30 seconds later.
 
+- **A push event that could not be stored is stored again and delivered.**
+  The node that took the push keeps the event and writes it on the retry
+  schedule, whatever later pushes of the repository did.
+
 ## v0.17.3 - 2026-12-12
 
 ### Changed

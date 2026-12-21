@@ -682,8 +682,8 @@ func (h *Handler) receivePack(w http.ResponseWriter, r *http.Request) {
 		h.pushes.Inc(nil)
 		h.logger.InfoContext(r.Context(), "push", "repo", id, "seq", committed.Index.Seq, "refs", len(req.Commands), "forced", len(forced), "pack_bytes", req.PackSize, "subject", auth.Subject(r.Context()))
 		// The entry is in the log whatever git did after the verdict, so
-		// the event is enqueued for it; a failed enqueue is logged by the
-		// dispatcher and the repair sweep covers the push.
+		// the event is enqueued for it; the dispatcher logs a failed
+		// enqueue and writes it again.
 		_ = h.events.Enqueue(r.Context(), id, events.Entry{Header: committed.Header, Refs: refs, Forced: forced})
 		// The compaction trigger (spec 006) checks the thresholds
 		// against the index this push produced and returns; the run, or

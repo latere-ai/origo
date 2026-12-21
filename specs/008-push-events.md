@@ -139,8 +139,10 @@ then writes the event object with `attempts: 0` and `next_at` now, and
 writes no object for an entry whose `push_options` contains
 `origo.event=off`, for an undelete (the payload rules above), or when
 `ORIGO_EVENTS_URL` is unset. A failed object write is logged and the
-push is still acknowledged: the repair sweep writes the event from the
-index.
+push is still acknowledged: the node keeps the entry in memory and its
+delivery loop writes the object on the retry schedule below. A node that
+stops before that leaves the push to the repair sweep, which writes the
+event from the index as long as the cursor is below it.
 
 The journal line is written by `Enqueue`, after the verdict, and not
 before the index create: a push whose node died between the index

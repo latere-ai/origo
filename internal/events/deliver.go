@@ -148,9 +148,13 @@ func (d *Dispatcher) reschedule(key string, due time.Time) {
 // counted on a 2xx, rescheduled on the retry schedule otherwise, moved
 // under the dead prefix once its at is older than the window.
 func (d *Dispatcher) attempt(ctx context.Context, key string) {
+	if !d.rewrite(ctx, key) {
+		return
+	}
 	obj, env, raw, err := d.read(ctx, key)
 	if errors.Is(err, wal.ErrNotFound) {
-		// Delivered by another node, or by an earlier pass.
+		// Delivered by another node, or by an earlier pass, or the event of
+		// a repository that is gone.
 		d.unschedule(key)
 		return
 	}

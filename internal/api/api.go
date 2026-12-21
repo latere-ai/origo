@@ -467,8 +467,8 @@ func (h *Handler) patch(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		ix = c.Index
-		// One push event with the single HEAD update (spec 008); a
-		// failed enqueue is logged by the dispatcher and repaired.
+		// One push event with the single HEAD update (spec 008); the
+		// dispatcher logs a failed enqueue and writes it again.
 		_ = h.events.Enqueue(r.Context(), m.ID, events.Entry{Header: c.Header, Refs: entry.Refs})
 	}
 	httpjson.Write(w, http.StatusOK, represent(m, ix))

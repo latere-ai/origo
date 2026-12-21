@@ -802,6 +802,64 @@ func TestEventOffSuppressesOnlyThatPush(t *testing.T) {
 	}
 }
 
+// TestFailedEnqueueIsWrittenAgain: a push whose event object could not be
+// written keeps its event on the node. The delivery loop writes and
+// delivers it on the retry schedule, whatever the pushes after it did to
+// the cursor, once, and lets go of a repository that is gone.
+func TestFailedEnqueueIsWrittenAgain(t *testing.T) {
+	ctx := context.Background()
+	h := newHarness(t, "n1")
+	ix := h.create(repoA, "acme", "app")
+	first := h.push(repoA, ix, wal.Entry{Refs: mainUpdate(1)})
+	second := h.push(repoA, first.Index, wal.Entry{Refs: mainUpdate(2)})
+	failing := func(op, key string) error {
+		if (op == "Put" || op == "Create") && key == h.d.pushKey(repoA, 1) {
+			return errors.New("bucket down")
+		}
+		return nil
+	}
+	h.store.SetFault(failing)
+	if err := h.d.Enqueue(ctx, repoA, entryOf(first, mainUpdate(1), map[string]bool{"refs/heads/main": true})); err == nil {
+		t.Fatal("enqueue succeeded with the bucket down")
+	}
+	if err := h.d.Enqueue(ctx, repoA, entryOf(second, mainUpdate(2), nil)); err != nil {
+		t.Fatal(err)
+	}
+	h.d.deliverDue(ctx)
+	if got := h.sink.Deliveries("", ""); len(got) != 1 || got[0].ID != PushID(repoA, 2) {
+		t.Fatalf("deliveries while the first event cannot be written: %+v", got)
+	}
+	// A failed retry waits for the next delay of the schedule.
+	h.clock.Advance(Delay(1))
+	h.d.deliverDue(ctx)
+	h.store.SetFault(nil)
+	h.d.deliverDue(ctx)
+	if got := h.sink.Deliveries("", ""); len(got) != 1 {
+		t.Fatalf("%d deliveries before the second delay passed", len(got))
+	}
+	h.clock.Advance(Delay(2))
+	h.d.deliverDue(ctx)
+	h.d.deliverDue(ctx)
+	got := h.sink.Deliveries("", "")
+	if len(got) != 2 || got[1].ID != PushID(repoA, 1) || !strings.Contains(string(got[1].Body), `"forced":true`) {
+		t.Fatalf("deliveries after the bucket answered: %+v", got)
+	}
+	if pending := h.d.Pending(); len(pending) != 0 || len(h.d.unwritten) != 0 {
+		t.Fatalf("still held: %v %v", pending, h.d.unwritten)
+	}
+	if c, err := h.d.readCursor(ctx, repoA); err != nil || c.Seq != 2 {
+		t.Fatalf("cursor %+v, %v", c, err)
+	}
+	if err := h.d.Enqueue(ctx, repoB, entryOf(first, mainUpdate(1), nil)); err == nil {
+		t.Fatal("enqueue of an unknown repository")
+	}
+	h.clock.Advance(Delay(1))
+	h.d.deliverDue(ctx)
+	if pending := h.d.Pending(); len(pending) != 0 || len(h.d.unwritten) != 0 {
+		t.Fatalf("a repository that is gone is still held: %v %v", pending, h.d.unwritten)
+	}
+}
+
 // TestFailuresAreLoggedAndRetried covers the paths a store or a sink
 // failure takes: an enqueue whose write fails is an error the push
 // survives, the failpoint aborts before any write, a lost sink is a

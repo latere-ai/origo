@@ -284,11 +284,22 @@ type Dispatcher struct {
 	mu    sync.Mutex
 	queue map[string]time.Time
 	wake  chan struct{}
+	// unwritten is what the queue holds of the pushes whose event object
+	// could not be written, by its key. The loop writes it before it
+	// delivers it.
+	unwritten map[string]*unwritten
 
 	// cursorMu serializes the read-modify-write of one node's cursors.
 	cursorMu sync.Mutex
 
 	journal *journal
+}
+
+// unwritten is one committed push entry with no event object yet.
+type unwritten struct {
+	repo     string
+	entry    Entry
+	attempts int
 }
 
 // New builds a dispatcher. Nothing runs until Run.
@@ -303,7 +314,7 @@ func New(o Options) (*Dispatcher, error) {
 		log: o.Log, store: o.Log.Store(), prefix: o.Log.Prefix() + "events/", node: o.Node,
 		url: o.URL, secret: o.Secret, client: o.Client, now: o.Now, members: o.Members, logger: o.Logger, fail: o.Failpoint,
 		repairInterval: o.RepairInterval, repairUnheard: o.RepairUnheard,
-		queue: map[string]time.Time{}, wake: make(chan struct{}, 1),
+		queue: map[string]time.Time{}, wake: make(chan struct{}, 1), unwritten: map[string]*unwritten{},
 	}
 	if d.client == nil {
 		// Pooled connections with a header deadline and no proxy from
@@ -367,8 +378,11 @@ func isEmitKey(key string) bool { return strings.HasPrefix(key[strings.LastIndex
 // journal line, and hands it to the delivery loop. It writes nothing
 // for an undelete, for a push whose options carry origo.event=off, or
 // when events are off. A failed write is logged and returned; the
-// caller acknowledges the push all the same, because the repair sweep
-// rebuilds the event from the index.
+// caller acknowledges the push all the same, because the delivery loop
+// keeps the entry and writes the event on the retry schedule. A node that
+// stops before that leaves it to the repair sweep, which rebuilds the
+// event from the index when no later push of the repository was
+// delivered.
 func (d *Dispatcher) Enqueue(ctx context.Context, repo string, e Entry) error {
 	if !d.Enabled() {
 		return nil
@@ -384,25 +398,58 @@ func (d *Dispatcher) Enqueue(ctx context.Context, repo string, e Entry) error {
 			d.logger.WarnContext(ctx, "event journal not flushed", "node", d.node, "error", err)
 		}
 	}
-	m, err := d.log.ReadMeta(ctx, repo)
-	if err != nil {
-		return d.enqueueFailed(ctx, repo, e.Header.Seq, err)
-	}
-	p, ok := build(repo, m, e)
-	if !ok {
-		return nil
-	}
 	key := d.pushKey(repo, e.Header.Seq)
-	if err := d.write(ctx, key, p, now, false); err != nil {
-		return d.enqueueFailed(ctx, repo, e.Header.Seq, err)
+	written, err := d.writePush(ctx, key, repo, e, now, false)
+	if err != nil {
+		d.mu.Lock()
+		d.unwritten[key] = &unwritten{repo: repo, entry: e, attempts: 1}
+		d.mu.Unlock()
+		d.schedule(key, now.Add(Delay(1)))
+		d.logger.ErrorContext(ctx, "event not enqueued; this node writes it again", "repo", repo, "seq", e.Header.Seq, "error", err)
+		return fmt.Errorf("events: enqueue %s %d: %w", repo, e.Header.Seq, err)
 	}
-	d.schedule(key, now)
+	if written {
+		d.schedule(key, now)
+	}
 	return nil
 }
 
-func (d *Dispatcher) enqueueFailed(ctx context.Context, repo string, seq uint64, err error) error {
-	d.logger.ErrorContext(ctx, "event not enqueued; the repair sweep writes it from the index", "repo", repo, "seq", seq, "error", err)
-	return fmt.Errorf("events: enqueue %s %d: %w", repo, seq, err)
+// writePush writes the event object of a push entry, and reports false
+// when the entry produces none.
+func (d *Dispatcher) writePush(ctx context.Context, key, repo string, e Entry, now time.Time, ifAbsent bool) (bool, error) {
+	m, err := d.log.ReadMeta(ctx, repo)
+	if err != nil {
+		return false, err
+	}
+	p, ok := build(repo, m, e)
+	if !ok {
+		return false, nil
+	}
+	return true, d.write(ctx, key, p, now, ifAbsent)
+}
+
+// rewrite writes the event object an enqueue could not, and reports
+// whether key can be delivered now. An object another node's repair wrote
+// first is as good as this one's.
+func (d *Dispatcher) rewrite(ctx context.Context, key string) bool {
+	d.mu.Lock()
+	u := d.unwritten[key]
+	d.mu.Unlock()
+	if u == nil {
+		return true
+	}
+	now := d.now()
+	_, err := d.writePush(ctx, key, u.repo, u.entry, now, true)
+	if err != nil && !errors.Is(err, wal.ErrExists) && !errors.Is(err, wal.ErrNotFound) {
+		u.attempts++
+		d.logger.WarnContext(ctx, "event still not enqueued", "repo", u.repo, "seq", u.entry.Header.Seq, "attempt", u.attempts, "error", err)
+		d.reschedule(key, now.Add(Delay(u.attempts)))
+		return false
+	}
+	d.mu.Lock()
+	delete(d.unwritten, key)
+	d.mu.Unlock()
+	return true
 }
 
 // Emit writes the object of an event without a sequence: kind with the
