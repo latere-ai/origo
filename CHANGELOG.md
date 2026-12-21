@@ -83,6 +83,10 @@ committed: the commit log already holds that.
 - **A repository named `r` or `v1` is reached over SSH by its name.** Both
   are reserved for an owner only, as they were over HTTPS.
 
+- **A slow or unreachable issuer holds up no request whose keys the node
+  has.** Once an hour the node reads an issuer's keys again. One request
+  waits for that now, and the others are checked with the keys at hand.
+
 ## v0.17.3 - 2026-12-12
 
 ### Changed
