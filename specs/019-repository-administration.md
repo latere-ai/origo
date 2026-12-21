@@ -157,7 +157,9 @@ repository at once rather than after 45 minutes.
 
 The purge of spec 004 changes: it deletes every object under the prefix
 except `meta`, which is rewritten with `purged_at`, and deletes the name
-so it can be reused. `meta` is the tombstone that makes `gone` possible
+so it can be reused. The tombstone is written first and the newest index
+object is deleted last, so a purge that stops half way is finished by the
+next sweep. `meta` is the tombstone that makes `gone` possible
 and keeps the id unique forever (spec 003): `POST /v1/repos` with a
 purged id is 409 `repo_exists`.
 

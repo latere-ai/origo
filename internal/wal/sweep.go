@@ -6,6 +6,7 @@ package wal
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 )
@@ -113,10 +114,30 @@ func (l *Log) Sweep(ctx context.Context, repo string, minAge time.Duration) (Swe
 // is what lets every endpoint answer 410 gone rather than 404, what
 // keeps the id unique forever, and what a create of the same id is
 // refused by, while the name is deleted so a consumer can reuse it.
+//
+// The tombstone is written before anything goes, so a repository that has
+// lost its name or an object is never undeleted. A purge that
+// stops on an error is taken up by the next sweep, which finds it by the
+// newest index and its deleted_at, so that object goes last: the hint
+// first of the index/ objects, then the others in sequence order.
 func (l *Log) purge(ctx context.Context, repo string, rep SweepReport) (SweepReport, error) {
-	m, merr := l.ReadMeta(ctx, repo)
-	if merr == nil {
-		if id, err := l.Resolve(ctx, m.Owner, m.Slug); err == nil && id == repo {
+	m, err := l.ReadMeta(ctx, repo)
+	if err != nil && !errors.Is(err, ErrNotFound) {
+		return rep, err
+	}
+	if m != nil {
+		if m.PurgedAt == nil {
+			at := l.now().UTC()
+			m.PurgedAt = &at
+			if err := l.WriteMeta(ctx, m); err != nil {
+				return rep, err
+			}
+		}
+		id, err := l.Resolve(ctx, m.Owner, m.Slug)
+		if err != nil && !errors.Is(err, ErrNotFound) {
+			return rep, err
+		}
+		if id == repo {
 			if err := l.store.Delete(ctx, l.nameKey(m.Owner, m.Slug)); err != nil {
 				return rep, err
 			}
@@ -126,20 +147,29 @@ func (l *Log) purge(ctx context.Context, repo string, rep SweepReport) (SweepRep
 	if err != nil {
 		return rep, err
 	}
-	meta := l.metaKey(repo)
-	for _, o := range objects {
-		if o.Key == meta {
-			continue
+	del := func(key string) error {
+		if err := l.store.Delete(ctx, key); err != nil {
+			return err
 		}
-		if err := l.store.Delete(ctx, o.Key); err != nil {
-			return rep, err
-		}
-		rep.Deleted = append(rep.Deleted, o.Key)
+		rep.Deleted = append(rep.Deleted, key)
+		return nil
 	}
-	if merr == nil {
-		at := l.now().UTC()
-		m.PurgedAt = &at
-		if err := l.WriteMeta(ctx, m); err != nil {
+	var index []string
+	for _, o := range objects {
+		switch {
+		case o.Key == l.metaKey(repo):
+		case o.Key == l.key(repo, LatestKey):
+			index = slices.Insert(index, 0, o.Key)
+		case strings.HasPrefix(o.Key, l.key(repo, "index/")):
+			index = append(index, o.Key)
+		default:
+			if err := del(o.Key); err != nil {
+				return rep, err
+			}
+		}
+	}
+	for _, key := range index {
+		if err := del(key); err != nil {
 			return rep, err
 		}
 	}

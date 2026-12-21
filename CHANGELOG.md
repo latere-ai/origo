@@ -69,6 +69,10 @@ committed: the commit log already holds that.
   same request completes the first one. It had answered 409, or left the
   name taken by a repository that did not exist.
 
+- **A purge that stopped half way is finished by the next sweep.** A
+  storage failure during it could leave some of the objects in the bucket
+  for good and the repository without its 410 `gone`.
+
 ## v0.17.3 - 2026-12-12
 
 ### Changed

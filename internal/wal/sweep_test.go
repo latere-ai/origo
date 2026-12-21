@@ -310,6 +310,61 @@ func mustNewest(t *testing.T, l *Log, repo string) *Index {
 	return ix
 }
 
+// TestAStoppedPurgeIsTakenUpAgain: a purge that stops at any of its
+// store calls is finished by a later sweep, whatever it had removed: the
+// objects and the name are gone and the tombstone is written.
+func TestAStoppedPurgeIsTakenUpAgain(t *testing.T) {
+	ctx := context.Background()
+	for stop := 1; ; stop++ {
+		store := NewMemStore()
+		now := time.Date(2026, 9, 9, 12, 0, 0, 0, time.UTC)
+		clock := func() time.Time { return now }
+		store.SetClock(clock)
+		l := New(Options{Store: store, Now: clock, Logger: slog.New(slog.DiscardHandler)})
+		base := createRepo(t, l, repoA)
+		m, err := l.ReadMeta(ctx, repoA)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c, err := l.Commit(ctx, repoA, base, Entry{Kind: KindPush}, noCatchUp)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := l.Commit(ctx, repoA, c.Index, Entry{Kind: KindDelete, Deleted: true}, noCatchUp); err != nil {
+			t.Fatal(err)
+		}
+		now = now.Add(DeleteHold)
+		calls, stopped := 0, ""
+		store.SetFault(func(op, key string) error {
+			if calls++; calls == stop {
+				stopped = op + " " + key
+				return errors.New("slow down")
+			}
+			return nil
+		})
+		_, first := l.Sweep(ctx, repoA, time.Hour)
+		store.SetFault(nil)
+		if stopped == "" {
+			if first != nil {
+				t.Fatalf("an undisturbed purge: %v", first)
+			}
+			return
+		}
+		if _, err := l.Sweep(ctx, repoA, time.Hour); err != nil {
+			t.Fatalf("the sweep after a failed %s: %v", stopped, err)
+		}
+		if keys := store.Keys(); len(keys) != 1 || keys[0] != l.metaKey(repoA) {
+			t.Errorf("a failed %s leaves %v", stopped, keys)
+		}
+		if tomb, err := l.ReadMeta(ctx, repoA); err != nil || tomb.PurgedAt == nil {
+			t.Errorf("a failed %s leaves the tombstone %+v, %v", stopped, tomb, err)
+		}
+		if _, err := l.Resolve(ctx, m.Owner, m.Slug); !errors.Is(err, ErrNotFound) {
+			t.Errorf("a failed %s leaves the name: %v", stopped, err)
+		}
+	}
+}
+
 // TestPurgeLeavesATombstone is spec 019's rule for the purge: every
 // object of the repository goes except meta, which is rewritten with
 // purged_at and keeps the id taken forever, while the name is deleted
