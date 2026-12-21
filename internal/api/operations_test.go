@@ -1067,11 +1067,6 @@ func TestCreateBranchRefusesADirectoryFileConflict(t *testing.T) {
 	if r := h.get("/v1/repos/" + o.id + "/refs?prefix=refs/heads/topic"); strings.Count(string(r.body), `"name"`) != 1 || !strings.Contains(string(r.body), "refs/heads/topic/x") {
 		t.Fatalf("references under topic after the refusals: %s", r.body)
 	}
-	if refDirectoryConflict(map[string]string{"refs/heads/a": "x", "refs/heads/b/c": "x"}, "refs/heads/b") != "refs/heads/b/c" ||
-		refDirectoryConflict(map[string]string{"refs/heads/a": "x"}, "refs/heads/a/b/c") != "refs/heads/a" ||
-		refDirectoryConflict(map[string]string{"refs/heads/a": "x"}, "refs/heads/ab") != "" {
-		t.Fatal("refDirectoryConflict")
-	}
 }
 
 // TestMessageJoinsTheTrailerBlock covers where the subject's trailer

@@ -211,7 +211,7 @@ func (h *Handler) receiveStream(ctx context.Context, id string, rp *repo.Repo, q
 		case parseErr != nil:
 			refusal, verdict = h.streamParseRefusal(ctx, id, parseErr)
 		default:
-			verdict = h.streamVerdict(ctx, id, rp, quota, u.refs, req, spoolPath, &committed)
+			verdict = h.streamVerdict(ctx, id, rp, quota, u.refs, u.quarantine, req, spoolPath, &committed)
 		}
 		started = time.Now()
 		if committed != nil {
@@ -279,7 +279,7 @@ func (h *Handler) streamParseRefusal(ctx context.Context, id string, err error) 
 // has sent it, which is when the hook fires. A refusal is still the
 // hook's verdict, so no entry is written and the client reads the code
 // and the sentence in the sideband.
-func (h *Handler) streamVerdict(ctx context.Context, id string, rp *repo.Repo, quota int64, refs []wal.RefUpdate, req *receiveRequest, spoolPath string, committed **wal.Committed) string {
+func (h *Handler) streamVerdict(ctx context.Context, id string, rp *repo.Repo, quota int64, refs []wal.RefUpdate, quarantine string, req *receiveRequest, spoolPath string, committed **wal.Committed) string {
 	over, err := h.overQuota(ctx, id, rp, req, quota)
 	if err != nil {
 		h.logger.ErrorContext(ctx, "quota not measured", "repo", id, "error", err)
@@ -290,7 +290,7 @@ func (h *Handler) streamVerdict(ctx context.Context, id string, rp *repo.Repo, q
 		h.rejected.Inc(nil)
 		return "reject " + contract.Line(contract.CodeOverQuota)
 	}
-	c, verdict := h.commit(ctx, id, rp, refs, req, spoolPath)
+	c, verdict := h.commit(ctx, id, rp, refs, quarantine, req, spoolPath)
 	*committed = c
 	return verdict
 }

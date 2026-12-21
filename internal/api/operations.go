@@ -180,6 +180,14 @@ func nonFastForward(w http.ResponseWriter, ref string, expected *string, actual 
 	contract.Write(w, http.StatusConflict, contract.CodeNonFastForward, details)
 }
 
+// refusedRef is the 400 for a branch git cannot store, with the reference
+// in the way.
+func refusedRef(w http.ResponseWriter, e *wal.RefError) {
+	contract.Write(w, http.StatusBadRequest, contract.CodeInvalid, map[string]any{
+		"reason": e.Error(), "field": "branch", "ref": e.Beside,
+	})
+}
+
 // decodeOperation reads a request body of at most 64 MiB. A body past
 // the bound is 400 invalid_request, the answer spec 020's Limits table
 // gives it, and so is a body that does not parse.
@@ -507,28 +515,4 @@ func writeResult(w http.ResponseWriter, res operationResult, dryRun bool) {
 		return
 	}
 	httpjson.Write(w, http.StatusCreated, res)
-}
-
-// refDirectoryConflict answers the existing reference git cannot hold
-// beside name: one under name as a directory (refs/heads/topic/x when
-// refs/heads/topic is being created) or one that is a parent directory
-// of name (refs/heads/topic when refs/heads/topic/x is), the smallest
-// such name so the answer is stable; "" when there is none.
-func refDirectoryConflict(refs map[string]string, name string) string {
-	conflict := ""
-	prefix := name + "/"
-	for existing := range refs {
-		if strings.HasPrefix(existing, prefix) && (conflict == "" || existing < conflict) {
-			conflict = existing
-		}
-	}
-	for i := len(name) - 1; i > 0; i-- {
-		if name[i] != '/' {
-			continue
-		}
-		if _, ok := refs[name[:i]]; ok && (conflict == "" || name[:i] < conflict) {
-			conflict = name[:i]
-		}
-	}
-	return conflict
 }

@@ -18,6 +18,13 @@ committed: the commit log already holds that.
   and looks again the next week. The log line now names the orphans it
   found, which it had printed as an empty value.
 
+- **A push git cannot store is refused whole, before it is recorded.**
+  That is the deletion of the default branch, a branch set to a tag or
+  another object that is not a commit, and a name beside one that shares
+  it as a directory, such as `topic/x` beside `topic`. Git had refused
+  these on its own; now the refusal names the reference and the reason,
+  and no part of the push lands.
+
 ## v0.17.3 - 2026-12-12
 
 ### Changed

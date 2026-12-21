@@ -28,6 +28,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -640,7 +641,7 @@ func (h *Handler) receivePack(w http.ResponseWriter, r *http.Request) {
 			refusal.log(r.Context(), h.logger, id, auth.Subject(r.Context()))
 			verdict = "reject " + contract.Line(contract.CodeOverQuota)
 		case u.ok:
-			committed, verdict = h.commit(r.Context(), id, rp, u.refs, req, spool.Name())
+			committed, verdict = h.commit(r.Context(), id, rp, u.refs, u.quarantine, req, spool.Name())
 		}
 		started = time.Now()
 		if committed != nil {
@@ -738,7 +739,12 @@ func (h *Handler) forcedUpdates(ctx context.Context, rp *repo.Repo, refs []wal.R
 // is the code and the table's sentence and nothing else (spec 021):
 // the reference and the hashes of a refused push go to the info log
 // line, the storage error to the error line.
-func (h *Handler) commit(ctx context.Context, id string, rp *repo.Repo, refs []wal.RefUpdate, req *receiveRequest, spoolPath string) (*wal.Committed, string) {
+func (h *Handler) commit(ctx context.Context, id string, rp *repo.Repo, refs []wal.RefUpdate, quarantine string, req *receiveRequest, spoolPath string) (*wal.Committed, string) {
+	// What git refuses after the hook said ok would be in the log and in
+	// no copy, so it is refused here.
+	if err := h.checkRefs(ctx, rp, refs, quarantine, slices.Contains(req.Capabilities, "atomic")); err != nil {
+		return nil, h.refsRefused(ctx, id, err)
+	}
 	// The pack's digests name the entry and travel in its header, so
 	// computing them is part of writing the entry: the time counts
 	// toward the entry phase (spec 011), not to the gap between the
@@ -773,6 +779,9 @@ func (h *Handler) commit(ctx context.Context, id string, rp *repo.Repo, refs []w
 	committed, err := h.log.Commit(ctx, id, rp.Index, entry, func(ctx context.Context, ix *wal.Index) error {
 		return h.cache.Apply(ctx, rp, ix)
 	})
+	if _, ok := errors.AsType[*wal.RefError](err); ok {
+		return nil, h.refsRefused(ctx, id, err)
+	}
 	if err != nil {
 		h.rejected.Inc(nil)
 		if errors.Is(err, wal.ErrDeleted) {
@@ -788,6 +797,79 @@ func (h *Handler) commit(ctx context.Context, id string, rp *repo.Repo, refs []w
 	}
 	committed.EntryDuration += hashed
 	return committed, "ok"
+}
+
+// checkRefs holds the updates of a push to what git checks when it moves
+// the references, which is after the verdict: a reference under refs/ is
+// created in a directory of its own, a branch names a commit, and an
+// atomic push does not create a name beside one it deletes, because git
+// takes the whole transaction at once. The log checks the rest against
+// the references it holds (wal.Log.Commit). The pushed objects are read
+// from the quarantine.
+func (h *Handler) checkRefs(ctx context.Context, rp *repo.Repo, refs []wal.RefUpdate, quarantine string, atomic bool) error {
+	deleted := map[string]string{}
+	var branches []wal.RefUpdate
+	var objects strings.Builder
+	for _, u := range refs {
+		switch {
+		case u.New == wal.ZeroSHA:
+			deleted[u.Ref] = u.Old
+		case u.Old == wal.ZeroSHA && strings.Count(u.Ref, "/") == 1:
+			return &wal.RefError{Ref: u.Ref, Reason: "cannot be created: a reference lies in a directory of refs/, such as refs/heads/"}
+		case strings.HasPrefix(u.Ref, "refs/heads/"):
+			branches = append(branches, u)
+			objects.WriteString(u.New + "\n")
+		}
+	}
+	if atomic && len(deleted) > 0 {
+		for _, u := range refs {
+			if u.Old != wal.ZeroSHA {
+				continue
+			}
+			if e := wal.DirectoryConflict(deleted, u.Ref); e != nil {
+				return e
+			}
+		}
+	}
+	if len(branches) == 0 {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, h.timeout)
+	defer cancel()
+	cmd := h.cache.Git().Command(ctx, rp.Dir, "cat-file", "--batch-check=%(objecttype)")
+	if quarantine != "" {
+		cmd.Env = append(cmd.Env, "GIT_ALTERNATE_OBJECT_DIRECTORIES="+quarantine)
+	}
+	cmd.Stdin = strings.NewReader(objects.String())
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("read the pushed branches: %w: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	types := strings.Split(strings.TrimSpace(stdout.String()), "\n")
+	if len(types) != len(branches) {
+		return fmt.Errorf("read the pushed branches: %d answers for %d branches", len(types), len(branches))
+	}
+	for i, u := range branches {
+		if types[i] != "commit" {
+			return &wal.RefError{Ref: u.Ref, Reason: "cannot be set to " + u.New + ": a branch names a commit"}
+		}
+	}
+	return nil
+}
+
+// refsRefused logs a push whose references were refused and answers its
+// verdict: what is wrong with the reference, or storage_unavailable when
+// the check itself failed.
+func (h *Handler) refsRefused(ctx context.Context, id string, err error) string {
+	h.rejected.Inc(nil)
+	refused, ok := errors.AsType[*wal.RefError](err)
+	if !ok {
+		h.logger.ErrorContext(ctx, "commit failed", "repo", id, "error", err)
+		return "reject " + contract.Line(contract.CodeStorageUnavailable)
+	}
+	h.logger.InfoContext(ctx, "push refused", "repo", id, "code", contract.CodeInvalid, "ref", refused.Ref, "reason", refused.Reason, "subject", auth.Subject(ctx))
+	return "reject origo: " + refused.Error()
 }
 
 // packBody is the pack section of the spooled body as a re-readable

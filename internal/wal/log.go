@@ -423,7 +423,8 @@ type Committed struct {
 // writer commits first, catchUp is called with the newer index so the
 // caller applies it locally, the transaction is checked against it, and
 // the round is replayed at the next sequence. A reference that moved
-// refuses the whole commit with a ConflictError.
+// refuses the whole commit with a ConflictError, and one git could not
+// store with a RefError.
 func (l *Log) Commit(ctx context.Context, repo string, base *Index, e Entry, catchUp func(context.Context, *Index) error) (*Committed, error) {
 	var entryTime, indexTime time.Duration
 	for attempt := range l.maxAttempts {
@@ -527,7 +528,10 @@ func (l *Log) checkTransaction(base *Index, refs []RefUpdate) error {
 			return &ConflictError{Ref: u.Ref, Expected: u.Old, Actual: cur}
 		}
 	}
-	return nil
+	if len(refs) == 0 {
+		return nil
+	}
+	return checkNames(base.Refs, refs)
 }
 
 // writeEntry uploads header, transaction, and pack as one object under a

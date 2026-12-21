@@ -203,6 +203,62 @@ func TestCommitRefusesAMovedReference(t *testing.T) {
 	}
 }
 
+// TestCommitRefusesWhatGitCannotStore: names git cannot hold beside each
+// other and the deletion of the branch HEAD names are refused with no
+// entry written, against the index the round is played on, so a writer
+// that lost the round to the name in the way is refused as well.
+func TestCommitRefusesWhatGitCannotStore(t *testing.T) {
+	ctx := context.Background()
+	store := NewMemStore()
+	l := newTestLog(t, store)
+	base := createRepo(t, l, repoA)
+	held := base
+	commit := func(refs ...RefUpdate) {
+		t.Helper()
+		c, err := l.Commit(ctx, repoA, held, Entry{Kind: KindPush, Refs: refs}, noCatchUp)
+		if err != nil {
+			t.Fatal(err)
+		}
+		held = c.Index
+	}
+	commit(RefUpdate{Ref: "refs/heads/a", Old: ZeroSHA, New: sha(1)})
+	commit(RefUpdate{Ref: "refs/heads/d/x", Old: ZeroSHA, New: sha(1)}, RefUpdate{Ref: "refs/heads/main", Old: ZeroSHA, New: sha(1)})
+	objects := len(store.Keys())
+	for _, tc := range []struct {
+		name        string
+		base        *Index
+		refs        []RefUpdate
+		ref, beside string
+	}{
+		{"below a reference", held, []RefUpdate{{Ref: "refs/heads/a/b/c", Old: ZeroSHA, New: sha(2)}}, "refs/heads/a/b/c", "refs/heads/a"},
+		{"over a directory", held, []RefUpdate{{Ref: "refs/heads/d", Old: ZeroSHA, New: sha(2)}}, "refs/heads/d", "refs/heads/d/x"},
+		{"created before the other is deleted", held, []RefUpdate{{Ref: "refs/heads/d", Old: ZeroSHA, New: sha(2)}, {Ref: "refs/heads/d/x", Old: sha(1), New: ZeroSHA}}, "refs/heads/d", "refs/heads/d/x"},
+		{"the default branch deleted", held, []RefUpdate{{Ref: "refs/heads/main", Old: sha(1), New: ZeroSHA}}, "refs/heads/main", ""},
+		{"on a stale base", base, []RefUpdate{{Ref: "refs/heads/a/b", Old: ZeroSHA, New: sha(2)}}, "refs/heads/a/b", "refs/heads/a"},
+	} {
+		_, err := l.Commit(ctx, repoA, tc.base, Entry{Kind: KindPush, Refs: tc.refs}, func(context.Context, *Index) error { return nil })
+		refused, ok := errors.AsType[*RefError](err)
+		if !ok || refused.Ref != tc.ref || refused.Beside != tc.beside {
+			t.Errorf("%s: %v", tc.name, err)
+		}
+		// The stale writer's one round wrote its entry before it lost.
+		if tc.base == base {
+			objects++
+		}
+		if n := len(store.Keys()); n != objects {
+			t.Errorf("%s: %d objects, want %d", tc.name, n, objects)
+		}
+	}
+	// A name is free once the transaction deleted what was in its way, and
+	// a name that only starts like another is no directory of it.
+	commit(RefUpdate{Ref: "refs/heads/d/x", Old: sha(1), New: ZeroSHA}, RefUpdate{Ref: "refs/heads/d", Old: ZeroSHA, New: sha(2)}, RefUpdate{Ref: "refs/heads/ab", Old: ZeroSHA, New: sha(2)})
+	// HEAD and the branch it named move away together.
+	commit(RefUpdate{Ref: "refs/heads/main", Old: sha(1), New: ZeroSHA}, RefUpdate{Ref: "HEAD", Old: "ref: refs/heads/main", New: "ref: refs/heads/d"})
+	if held.DefaultBranch() != "d" || held.Refs["refs/heads/d"] != sha(2) || held.Refs["refs/heads/ab"] != sha(2) {
+		t.Fatalf("references after the renames: %v", held.Refs)
+	}
+}
+
 func TestCommitSurvivesALostResponse(t *testing.T) {
 	ctx := context.Background()
 	store := NewMemStore()

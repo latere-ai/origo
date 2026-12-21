@@ -126,7 +126,11 @@ Capabilities a consumer may rely on:
 A push is acknowledged only when durable (spec 001, invariant 1). A push
 that races another on the same reference gets git's rejection with
 `non_fast_forward` in the sideband and can be retried after a fetch. A
-push to `HEAD` is refused. There is no lock a consumer can take; a
+push to `HEAD` is refused, and so is an update git cannot store in every
+copy: the deletion of the default branch, a branch set to an object that
+is not a commit, and a name beside one that shares it as a directory
+(`refs/heads/topic` and `refs/heads/topic/x`). The sideband then reads
+`origo: <reference> <reason>` and nothing of the push is recorded. There is no lock a consumer can take; a
 consumer that needs a single writer serializes on its own side.
 
 ### Read operations

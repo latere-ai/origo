@@ -111,13 +111,10 @@ func (o *operation) run(w http.ResponseWriter, r *http.Request, branch string, c
 	case expectedHead == nil:
 		// A name git cannot hold beside an existing one, refs/heads/topic
 		// beside refs/heads/topic/x in either order, is refused here with
-		// the reference in the way; left to git it would fail the
-		// reference write on every node after the entry was committed.
-		if conflict := refDirectoryConflict(o.refs(), o.branch); conflict != "" {
-			writeReadError(o.w, &readError{contract.Refuse(http.StatusBadRequest, contract.CodeInvalid, map[string]any{
-				"reason": o.branch + " cannot be created beside " + conflict + ": a reference and a directory cannot share a name",
-				"field":  "branch", "ref": conflict,
-			})})
+		// the reference in the way, before the work; the commit refuses
+		// one that appeared since.
+		if conflict := wal.DirectoryConflict(o.refs(), o.branch); conflict != nil {
+			refusedRef(o.w, conflict)
 			return
 		}
 	case !present:
@@ -777,6 +774,10 @@ func (o *operation) fail(err error) {
 	if conflict, ok := errors.AsType[*wal.ConflictError](err); ok {
 		expected := conflict.Expected
 		nonFastForward(o.w, conflict.Ref, &expected, conflict.Actual)
+		return
+	}
+	if refused, ok := errors.AsType[*wal.RefError](err); ok {
+		refusedRef(o.w, refused)
 		return
 	}
 	o.h.logger.ErrorContext(o.ctx, "server-side operation failed", "repo", o.id, "operation", o.name, "error", err)
