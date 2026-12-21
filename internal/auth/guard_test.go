@@ -130,7 +130,7 @@ func TestRepositoryBoundTokenScope(t *testing.T) {
 		t.Fatalf("%d authorizer calls, want the quota call and the decision", len(stub.Requests()))
 	}
 	// A bound token with an unknown scope allows nothing.
-	if err := g.Authorize(context.Background(), Principal{Subject: "x", Bound: &Bound{Repo: repoA, Scope: "admin"}}, RepoRef{ID: repoA}, ActionRead); err == nil {
+	if _, err := g.Decide(context.Background(), Principal{Subject: "x", Bound: &Bound{Repo: repoA, Scope: "admin"}}, RepoRef{ID: repoA}, ActionRead); err == nil {
 		t.Fatal("an unknown scope allowed read")
 	}
 }

@@ -14,6 +14,7 @@ import (
 	"encoding/pem"
 	"net/http/httptest"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -63,7 +64,7 @@ func TestSignerMintsAndServesItsKey(t *testing.T) {
 	clk := newClock()
 	key := newKey(t)
 	s := NewSigner(key, localIssuer+"/", "", clk.Now)
-	if s.KID() != KeyID(&key.PublicKey) || !s.Public().Equal(&key.PublicKey) {
+	if s.kid != KeyID(&key.PublicKey) || !s.key.Equal(key) {
 		t.Fatal("kid or public key")
 	}
 	tok, exp, err := s.Mint(Principal{Subject: "alice"}, repoA, ScopeWrite, 90*time.Second)
@@ -86,7 +87,7 @@ func TestSignerMintsAndServesItsKey(t *testing.T) {
 	if err := jwt.DecodePayload(tok, &extra); err != nil {
 		t.Fatal(err)
 	}
-	if header.Alg != "ES256" || header.KID != s.KID() || c.Iss != localIssuer || !c.HasAudience(DefaultAudience) || c.Sub != "alice" || extra.Act != nil || c.Repo != repoA || c.Scope != "write" {
+	if header.Alg != "ES256" || header.KID != s.kid || c.Iss != localIssuer || !slices.Contains(c.Aud, DefaultAudience) || c.Sub != "alice" || extra.Act != nil || c.Repo != repoA || c.Scope != "write" {
 		t.Fatalf("claims: %+v %+v", header, c)
 	}
 	// The primary alone, whatever the verifier accepts (spec 029): a
@@ -115,11 +116,11 @@ func TestSignerMintsAndServesItsKey(t *testing.T) {
 	rec := httptest.NewRecorder()
 	s.JWKS().ServeHTTP(rec, httptest.NewRequest("GET", "/.well-known/jwks.json", nil))
 	keys, err := parseJWKS(rec.Body.Bytes())
-	if err != nil || len(keys) != 1 || keys[s.KID()] == nil || rec.Header().Get("Content-Type") != "application/json" {
+	if err != nil || len(keys) != 1 || keys[s.kid] == nil || rec.Header().Get("Content-Type") != "application/json" {
 		t.Fatalf("jwks: %s, %v", rec.Body.String(), err)
 	}
 	served := jwt.New(jwt.Config{
-		LocalIssuer: localIssuer, LocalKey: keys[s.KID()], LocalKeyID: s.KID(),
+		LocalIssuer: localIssuer, LocalKey: keys[s.kid], LocalKeyID: s.kid,
 		Audiences: []string{DefaultAudience}, Now: clk.Now,
 	})
 	if _, err := served.Validate(tok); err != nil {

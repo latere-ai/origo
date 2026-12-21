@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -185,18 +184,4 @@ func journalRepos(lines []string) []string {
 		}
 	}
 	return out
-}
-
-// Lines reports the node's in-memory journal of the day, for the tests.
-func (d *Dispatcher) Lines(day time.Time) []string {
-	d.journal.mu.Lock()
-	defer d.journal.mu.Unlock()
-	return slices.Clone(d.journal.days[dayOf(day)])
-}
-
-// Days reports the days held in memory, for the tests.
-func (d *Dispatcher) Days() []string {
-	d.journal.mu.Lock()
-	defer d.journal.mu.Unlock()
-	return slices.Sorted(maps.Keys(d.journal.days))
 }

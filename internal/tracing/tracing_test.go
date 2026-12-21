@@ -30,7 +30,7 @@ func TestStartNestsSpansAndCarriesAttributes(t *testing.T) {
 	if ID(ctx) == "" {
 		t.Fatal("the context carries no trace id")
 	}
-	child, endChild := Start(ctx, "entry.put", Phase("entry"))
+	child, endChild := Start(ctx, "entry.put", Repo("r2"))
 	if ID(child) != ID(ctx) {
 		t.Fatalf("child trace id %q, parent %q", ID(child), ID(ctx))
 	}
@@ -62,7 +62,7 @@ func TestStartNestsSpansAndCarriesAttributes(t *testing.T) {
 	for _, kv := range spans[0].Attributes() {
 		child0[string(kv.Key)] = kv.Value.AsString()
 	}
-	if child0["origo.phase"] != "entry" || child0["origo.subject"] != "bob" {
+	if child0["origo.repo"] != "r2" || child0["origo.subject"] != "bob" {
 		t.Fatalf("child attributes %v", child0)
 	}
 }

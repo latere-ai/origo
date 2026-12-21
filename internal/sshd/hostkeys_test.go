@@ -149,8 +149,8 @@ func TestResolverAnswersAreCachedByFingerprint(t *testing.T) {
 	if err != nil || !answer.Found || answer.Subject != "u_1" || answer.KeyID != "k_9" || answer.TTL != MaxTTL {
 		t.Fatalf("answer = %+v, %v", answer, err)
 	}
-	if r.CacheLen() != 1 {
-		t.Errorf("the answer was not cached: %d entries", r.CacheLen())
+	if r.cache.Len() != 1 {
+		t.Errorf("the answer was not cached: %d entries", r.cache.Len())
 	}
 	if _, err := r.Resolve(context.Background(), key); err != nil || calls != 1 {
 		t.Errorf("the second resolve made %d calls", calls)

@@ -292,6 +292,3 @@ func (c *Client) directory(raw []byte) (Directory, error) {
 func (c *Client) Check(ctx context.Context) error {
 	return authz.Check(ctx, c.inner, string(ActionRead), ResourceKind)
 }
-
-// CacheLen reports the decision cache's size, for tests.
-func (c *Client) CacheLen() int { return c.inner.CacheLen() }

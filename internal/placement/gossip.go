@@ -405,10 +405,3 @@ func (g *Gossip) Handle(ctx context.Context, datagram []byte) error {
 // Wait blocks until every scheduled catch-up and announcement is done,
 // for the tests.
 func (g *Gossip) Wait() { g.wg.Wait() }
-
-// Port is the port of the socket, for a test that lists a DNS peer.
-func (g *Gossip) Port() int {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	return g.port
-}

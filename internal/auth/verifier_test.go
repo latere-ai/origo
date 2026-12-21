@@ -281,7 +281,7 @@ func TestVerifierAcceptsTwoIssuersAndRefusesEachFailure(t *testing.T) {
 		t.Fatalf("local token with another kid: %q", got)
 	}
 	forged := issuer.New(t, issuer.WithKey(otherKey), issuer.WithIssuer(localIssuer), issuer.WithClock(clk.Now))
-	if got := reason(func() error { _, err := v.Verify(ctx, forged.Mint(issuer.Claims{Kid: v.LocalKID()})); return err }()); got != ReasonSignature {
+	if got := reason(func() error { _, err := v.Verify(ctx, forged.Mint(issuer.Claims{Kid: v.localKID})); return err }()); got != ReasonSignature {
 		t.Fatalf("forged local token: %q", got)
 	}
 	// A token with claims that are not an object, and a missing exp or

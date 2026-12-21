@@ -190,9 +190,6 @@ func (r *Resolver) Resolve(ctx context.Context, key ssh.PublicKey) (Answer, erro
 	return answer, nil
 }
 
-// CacheLen reports the cache's size, for a test.
-func (r *Resolver) CacheLen() int { return r.cache.Len() }
-
 // call makes the request under the timeout, retrying once when the
 // connection failed before a response line arrived. The rule is spec
 // 007's for the authorizer, shared rather than restated.

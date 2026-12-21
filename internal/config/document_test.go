@@ -218,7 +218,13 @@ func TestConfigurationDocIsCurrent(t *testing.T) {
 		t.Error("docs/configuration.md differs from internal/config; run make docs")
 	}
 
-	documented, defined := Names(), crossReference(t)
+	var documented []string
+	for _, g := range Groups {
+		for _, v := range g.Variables {
+			documented = append(documented, v.Name)
+		}
+	}
+	defined := crossReference(t)
 	pages := referencePages(t, root(t))
 	for _, name := range defined {
 		if len(pages[name]) == 0 {

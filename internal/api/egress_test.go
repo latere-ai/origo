@@ -302,7 +302,7 @@ func TestEgressDialerAllowLoopbackIsATestSeam(t *testing.T) {
 		t.Fatalf("without the seam: %v, %d connections", err, ln.conns.Load())
 	}
 	h := newHarness(t, withEgress(base, true))
-	e := h.handler.Egress()
+	e := h.handler.egress
 	if e == base || !e.allowLoopback || base.allowLoopback {
 		t.Fatal("the seam changed the shared dialer")
 	}
@@ -315,7 +315,7 @@ func TestEgressDialerAllowLoopbackIsATestSeam(t *testing.T) {
 		t.Fatalf("unlisted host with the seam: %v", err)
 	}
 	// A handler built without an Egress refuses everything.
-	if _, err := newHarness(t).handler.Egress().Resolve(ctx, "localhost"); err == nil {
+	if _, err := newHarness(t).handler.egress.Resolve(ctx, "localhost"); err == nil {
 		t.Fatal("the default dialer admitted a host")
 	}
 }

@@ -27,7 +27,7 @@ func TestMintedPayloadKeysAreSorted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := `{"alg":"ES256","kid":"` + s.KID() + `","typ":"JWT"}`; string(head) != want {
+	if want := `{"alg":"ES256","kid":"` + s.kid + `","typ":"JWT"}`; string(head) != want {
 		t.Fatalf("header %s, want %s", head, want)
 	}
 	payload, err := base64.RawURLEncoding.DecodeString(parts[1])

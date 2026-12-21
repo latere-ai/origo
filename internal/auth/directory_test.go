@@ -200,7 +200,7 @@ func TestDirectoryIsNotCached(t *testing.T) {
 	if got := transport.attempts.Load(); got != 3 {
 		t.Errorf("three directory reads made %d calls", got)
 	}
-	if got := c.CacheLen(); got != 0 {
+	if got := c.inner.CacheLen(); got != 0 {
 		t.Errorf("the decision cache holds %d entries after three list calls", got)
 	}
 }

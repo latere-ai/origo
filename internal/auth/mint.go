@@ -116,7 +116,7 @@ func NewSigner(key *ecdsa.PrivateKey, issuer, audience string, now func() time.T
 	return s
 }
 
-// jwkOut is the one key the node publishes.
+// publishedKey is the one key the node publishes.
 type publishedKey struct {
 	Kty string `json:"kty"`
 	Crv string `json:"crv"`
@@ -142,12 +142,6 @@ func mustJSON[T any](v T) []byte {
 	}
 	return b
 }
-
-// KID is the kid every minted token names.
-func (s *Signer) KID() string { return s.kid }
-
-// Public is the key the tokens verify with.
-func (s *Signer) Public() *ecdsa.PublicKey { return &s.key.PublicKey }
 
 // Mint signs a token bound to repo with the scope for ttl, for the
 // minter: sub is the minter's subject, and the token carries no other

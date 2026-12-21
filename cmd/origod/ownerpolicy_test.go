@@ -112,14 +112,14 @@ func TestOwnerPolicyNodeMode(t *testing.T) {
 	}
 	g.SetCursors(cursors)
 	// The creator reads and writes; a stranger is refused.
-	if err := g.Authorize(ctx, auth.Principal{Subject: alice}, auth.RepoRef{ID: id}, auth.ActionWrite); err != nil {
+	if _, err := g.Decide(ctx, auth.Principal{Subject: alice}, auth.RepoRef{ID: id}, auth.ActionWrite); err != nil {
 		t.Fatalf("the creator was refused a write: %v", err)
 	}
-	if err := g.Authorize(ctx, auth.Principal{Subject: "https://iss|mallory"}, auth.RepoRef{ID: id}, auth.ActionRead); err == nil {
+	if _, err := g.Decide(ctx, auth.Principal{Subject: "https://iss|mallory"}, auth.RepoRef{ID: id}, auth.ActionRead); err == nil {
 		t.Fatal("a stranger read a repository it did not create")
 	}
 	// An admin reaches it, and the directory lists the creator's own.
-	if err := g.Authorize(ctx, auth.Principal{Subject: "https://iss|root"}, auth.RepoRef{ID: id}, auth.ActionAdmin); err != nil {
+	if _, err := g.Decide(ctx, auth.Principal{Subject: "https://iss|root"}, auth.RepoRef{ID: id}, auth.ActionAdmin); err != nil {
 		t.Fatalf("an admin was refused: %v", err)
 	}
 	if dir, err := g.Directory(ctx, auth.Principal{Subject: alice}, "", 50); err != nil || len(dir.Repos) != 1 || dir.Repos[0].ID != id {

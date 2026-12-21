@@ -234,17 +234,6 @@ func short(d time.Duration) string {
 	return s
 }
 
-// Names is every variable of the reference.
-func Names() []string {
-	var out []string
-	for _, g := range Groups {
-		for _, v := range g.Variables {
-			out = append(out, v.Name)
-		}
-	}
-	return out
-}
-
 // Document renders docs/configuration.md.
 func Document() string {
 	var b strings.Builder

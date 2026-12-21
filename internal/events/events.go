@@ -523,13 +523,6 @@ func (d *Dispatcher) schedule(key string, due time.Time) {
 	}
 }
 
-// Pending reports the keys queued on this node, for the tests.
-func (d *Dispatcher) Pending() []string {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return slices.Sorted(maps.Keys(d.queue))
-}
-
 // Run runs the delivery loop, the journal flush, and the repair sweep
 // until ctx ends, after the start-up repair over the node's own
 // journals. It returns at once when events are off.

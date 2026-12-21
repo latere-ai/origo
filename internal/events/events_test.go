@@ -11,7 +11,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -149,6 +151,27 @@ func (h *harness) keys(prefix string) []string {
 		}
 	}
 	return out
+}
+
+// Pending is the keys queued on this node.
+func (d *Dispatcher) Pending() []string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return slices.Sorted(maps.Keys(d.queue))
+}
+
+// Lines is the node's in-memory journal of the day.
+func (d *Dispatcher) Lines(day time.Time) []string {
+	d.journal.mu.Lock()
+	defer d.journal.mu.Unlock()
+	return slices.Clone(d.journal.days[dayOf(day)])
+}
+
+// Days is the days held in memory.
+func (d *Dispatcher) Days() []string {
+	d.journal.mu.Lock()
+	defer d.journal.mu.Unlock()
+	return slices.Sorted(maps.Keys(d.journal.days))
 }
 
 func (h *harness) counter(name string) uint64 { return h.reg.Counter(name, "").Value(nil) }

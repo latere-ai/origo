@@ -90,17 +90,11 @@ func NewGuard(a Authorizer, logger *slog.Logger) *Guard {
 // with none answers no directory page.
 func (g *Guard) SetCursors(c *Cursors) { g.cursors = c }
 
-// Authorize decides one request for the principal. It returns nil on an
-// allow, a *Denied on a deny, and an *Unavailable when no decision
-// could be made.
-func (g *Guard) Authorize(ctx context.Context, p Principal, repo RepoRef, action Action) error {
-	_, err := g.Decide(ctx, p, repo, action)
-	return err
-}
-
-// Decide is Authorize with the decision behind the allow, for a handler
-// that reads a field of it: the LFS batch reads QuotaBytes (spec 010),
-// the Origo-Prefer header reads Replicas (spec 005). A repository-bound
+// Decide decides one request for the principal. The error is a *Denied on
+// a deny and an *Unavailable when no decision could be made. The decision
+// behind an allow carries the fields a handler reads: the LFS batch reads
+// QuotaBytes (spec 010), the Origo-Prefer header reads Replicas (spec
+// 005). A repository-bound
 // token is decided by its own scope and the authorizer never sees that
 // decision, so what it yields carries the defaults of spec 007's table,
 // which is k = 1 for placement; on a write it carries the minting

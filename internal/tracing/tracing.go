@@ -24,7 +24,6 @@ type Attr struct {
 // Repo and Subject are the attributes spec 011 names.
 func Repo(id string) Attr   { return Attr{Key: "origo.repo", Value: id} }
 func Subject(s string) Attr { return Attr{Key: "origo.subject", Value: s} }
-func Phase(p string) Attr   { return Attr{Key: "origo.phase", Value: p} }
 
 // Start opens a child span of the span on ctx and returns the context
 // that carries it with the function that ends it. The end function is

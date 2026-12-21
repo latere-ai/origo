@@ -179,10 +179,6 @@ func (h *Handler) Sweeper() *Sweeper { return h.sweeper }
 // node calls it on shutdown and a test after a 202.
 func (h *Handler) Wait() { h.imports.Wait() }
 
-// Egress is the dialer the handler fetches sources through, for the
-// operations of specs 019 and 014 and their tests.
-func (h *Handler) Egress() *Egress { return h.egress }
-
 // Register mounts the routes.
 func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/repos", h.create)

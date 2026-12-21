@@ -65,15 +65,6 @@ func (c *LFSBytes) Bytes(ctx context.Context, repo string) (int64, error) {
 	return n, nil
 }
 
-// Invalidate drops the held sum for the repository, so the next
-// measurement lists again.
-func (c *LFSBytes) Invalidate(repo string) {
-	if c == nil {
-		return
-	}
-	c.cache.Invalidate(repo)
-}
-
 // list sums the objects under lfs/. The delimiter groups lfs/verified/
 // into a prefix, so the markers are listed once as a prefix rather than
 // one key each.

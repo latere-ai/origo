@@ -129,8 +129,8 @@ func TestAuthorizerAnswersAndCaches(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if len(stub.Requests()) != 8 || c.CacheLen() != 4 {
-		t.Fatalf("unresolved name cached: %d requests, %d entries", len(stub.Requests()), c.CacheLen())
+	if len(stub.Requests()) != 8 || c.inner.CacheLen() != 4 {
+		t.Fatalf("unresolved name cached: %d requests, %d entries", len(stub.Requests()), c.inner.CacheLen())
 	}
 	hist := reg.Histogram("origo_authorizer_seconds", "", nil)
 	if hist.Count(map[string]string{"result": "allow"}) != 6 || hist.Count(map[string]string{"result": "deny"}) != 2 || hist.Count(map[string]string{"result": "error"}) != 0 {
@@ -399,8 +399,8 @@ func TestCachesAreBounded(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if c.CacheLen() != CacheEntries || transport.attempts.Load() != CacheEntries+1 {
-		t.Fatalf("%d entries after %d calls", c.CacheLen(), transport.attempts.Load())
+	if c.inner.CacheLen() != CacheEntries || transport.attempts.Load() != CacheEntries+1 {
+		t.Fatalf("%d entries after %d calls", c.inner.CacheLen(), transport.attempts.Load())
 	}
 	// The first allow was evicted: asking again is a call; the newest
 	// was kept.
@@ -433,8 +433,8 @@ func TestCachesAreBounded(t *testing.T) {
 	if _, err := v.Verify(ctx, tok); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := v.cache.Get(firstKey); v.CacheLen() != CacheEntries || ok {
-		t.Fatalf("%d token entries, first present %v", v.CacheLen(), ok)
+	if _, ok := v.cache.Get(firstKey); v.cache.Len() != CacheEntries || ok {
+		t.Fatalf("%d token entries, first present %v", v.cache.Len(), ok)
 	}
 	if _, ok := v.cache.Get(tokenKey(tok)); !ok {
 		t.Fatal("the verified token was not remembered")
@@ -454,8 +454,8 @@ func TestCacheKeyComponents(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if len(stub.Requests()) != 4 || c.CacheLen() != 4 {
-		t.Fatalf("%d calls, %d entries", len(stub.Requests()), c.CacheLen())
+	if len(stub.Requests()) != 4 || c.inner.CacheLen() != 4 {
+		t.Fatalf("%d calls, %d entries", len(stub.Requests()), c.inner.CacheLen())
 	}
 }
 

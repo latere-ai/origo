@@ -457,8 +457,8 @@ func TestGossipResolvesTheDNSForm(t *testing.T) {
 	go func() { done <- g.Run(ctx) }()
 	defer func() { cancel(); _ = conn.Close(); <-done }()
 	port := conn.LocalAddr().(*net.UDPAddr).Port
-	if p := g.Peers(); p[0] != fmt.Sprintf("127.0.0.1:%d", port) || p[1] != fmt.Sprintf("127.0.0.2:%d", port) || g.Port() != port {
-		t.Fatalf("peers %v port %d", p, g.Port())
+	if p := g.Peers(); p[0] != fmt.Sprintf("127.0.0.1:%d", port) || p[1] != fmt.Sprintf("127.0.0.2:%d", port) || g.port != port {
+		t.Fatalf("peers %v port %d", p, g.port)
 	}
 	// The heartbeat at start reached this socket through 127.0.0.1.
 	waitFor(t, "own heartbeat received", func() bool { return counter(reg, "origo_gossip_packets_total", `direction="received"`) >= 1 })

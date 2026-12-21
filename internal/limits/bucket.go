@@ -94,21 +94,11 @@ func (l *Limits) SetSubjectRate(subject string, perMinute int) {
 	l.buckets.SetRate(subject, perMinute)
 }
 
-// SubjectRate is the rate one subject is bucketed at, for a test and
-// for an operator reading why a subject is refused.
+// SubjectRate is the rate one subject is bucketed at, for the tests of the
+// packages that set it.
 func (l *Limits) SubjectRate(subject string) int {
 	if l == nil {
 		return 0
 	}
 	return l.buckets.Rate(subject)
-}
-
-// Subjects is the number of subjects the bucket table holds, for a
-// test and for an operator reading a node's memory.
-func (l *Limits) Subjects() int {
-	if l == nil {
-		return 0
-	}
-	l.buckets.Sweep()
-	return l.buckets.Len()
 }

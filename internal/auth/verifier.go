@@ -183,10 +183,6 @@ func NewVerifier(o VerifierOptions) (*Verifier, error) {
 	return v, nil
 }
 
-// LocalKID is the kid of the node's own key, the one a repository-bound
-// token must name.
-func (v *Verifier) LocalKID() string { return v.localKID }
-
 // addressed reports whether the token is addressed to this node: its aud
 // names one of the configured audiences. Any one is enough, because the
 // set is the node's names and not a list of claims a caller must hold
@@ -448,9 +444,6 @@ func (v *Verifier) refusalOf(err error, c Claims) string {
 		return string(reason)
 	}
 }
-
-// CacheLen reports the verified-token cache's size, for tests.
-func (v *Verifier) CacheLen() int { return v.cache.Len() }
 
 func unix(seconds float64) time.Time { return time.Unix(int64(seconds), 0) }
 

@@ -6,7 +6,6 @@ package auth
 import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
-	"slices"
 
 	"latere.ai/x/pkg/authkit/jwt"
 )
@@ -95,6 +94,3 @@ type Claims struct {
 	Repo  string   `json:"repo"`
 	Scope string   `json:"scope"`
 }
-
-// HasAudience reports whether aud contains the value.
-func (c Claims) HasAudience(want string) bool { return slices.Contains(c.Aud, want) }

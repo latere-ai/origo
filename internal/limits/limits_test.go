@@ -88,6 +88,12 @@ func (e *env) refused(limit string) float64 {
 	return -1
 }
 
+// Subjects is the number of subjects the bucket table holds.
+func (l *Limits) Subjects() int {
+	l.buckets.Sweep()
+	return l.buckets.Len()
+}
+
 // TestPerSubjectTokenBucket is spec 012's request rate: 600 requests a
 // minute per effective subject with a burst of 600, the 601st refused
 // with 429, Retry-After in whole seconds, and details.limit "subject",
@@ -336,17 +342,11 @@ func TestLFSBytesAreReusedForTheTTL(t *testing.T) {
 	if lists != 2 {
 		t.Fatalf("%d listings, want 2", lists)
 	}
-	// Invalidate lists again at once.
-	c.Invalidate(testRepo)
-	if n, _ := c.Bytes(context.Background(), testRepo); n != 700 || lists != 3 {
-		t.Errorf("after Invalidate: %d bytes, %d listings", n, lists)
-	}
 	// A cache with no log is a node with no LFS surface.
 	if n, err := NewLFSBytes(nil, 0, nil).Bytes(context.Background(), testRepo); n != 0 || err != nil {
 		t.Errorf("no log: %d %v", n, err)
 	}
 	var none *LFSBytes
-	none.Invalidate(testRepo)
 	if n, err := none.Bytes(context.Background(), testRepo); n != 0 || err != nil {
 		t.Errorf("nil cache: %d %v", n, err)
 	}
@@ -374,7 +374,7 @@ func TestLFSBytesWalksEveryPage(t *testing.T) {
 		}
 		return nil
 	})
-	c.Invalidate(testRepo)
+	c.cache.Invalidate(testRepo)
 	if _, err := c.Bytes(context.Background(), testRepo); err == nil {
 		t.Error("a failed listing was reported as a sum")
 	}
@@ -425,7 +425,7 @@ func TestNilLimitsEnforceNothing(t *testing.T) {
 	if n, err := l.LFSBytes(context.Background(), testRepo); n != 0 || err != nil {
 		t.Errorf("lfs bytes: %d %v", n, err)
 	}
-	if l.MaxPush() != MaxPushBytes || l.Subjects() != 0 {
+	if l.MaxPush() != MaxPushBytes {
 		t.Error("a nil Limits carries no defaults")
 	}
 	l.Refused(LimitSubject)
