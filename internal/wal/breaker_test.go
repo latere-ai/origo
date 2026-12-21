@@ -320,9 +320,9 @@ func TestCallerCancellationIsNotCounted(t *testing.T) {
 	}
 }
 
-// TestCancelledProbeAdmitsAnother: a probe whose caller went away reopens
-// the breaker for one window, and the call after that window is the next
-// probe, which closes the breaker over a bucket that answers.
+// TestCancelledProbeAdmitsAnother: a probe whose caller went away gives its
+// slot back, and the next call is the probe that closes the breaker over a
+// bucket that answers.
 func TestCancelledProbeAdmitsAnother(t *testing.T) {
 	mem := NewMemStore()
 	clock := newFakeClock()
@@ -340,10 +340,6 @@ func TestCancelledProbeAdmitsAnother(t *testing.T) {
 		t.Fatalf("the cancelled probe: %v", err)
 	}
 	mem.SetLatency(0)
-	if _, err := store.Head(context.Background(), "k"); !errors.Is(err, ErrStorageOpen) {
-		t.Fatalf("a call within the next window: %v", err)
-	}
-	clock.Advance(BreakerOpenFor)
 	if _, err := store.Head(context.Background(), "k"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("the probe after it: %v", err)
 	}

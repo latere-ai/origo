@@ -28,7 +28,7 @@ committed: the commit log already holds that.
 - **A node recovers from a storage outage whoever asks first.** After an
   outage one request at a time tests the bucket. A client that went away
   during that request left the node refusing storage until it restarted;
-  the node now tests again 30 seconds later.
+  the next request now tests the bucket instead.
 
 - **A push event that could not be stored is stored again and delivered.**
   The node that took the push keeps the event and writes it on the retry
