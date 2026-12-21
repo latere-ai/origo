@@ -65,8 +65,8 @@ type Options struct {
 	// Node is ORIGO_NODE_NAME: the name an import lease carries (spec
 	// 019).
 	Node string
-	// Members is the live set of spec 005 the import lease and the
-	// weekly sweep read; nil is this node alone.
+	// Members is the live set of spec 005 the weekly sweep reads; nil is
+	// this node alone.
 	Members Members
 	// ImportTimeout bounds one whole import (spec 019);
 	// DefaultImportTimeout when zero.
@@ -106,7 +106,6 @@ type Handler struct {
 
 	compaction Compactor
 	node       string
-	members    Members
 
 	exportTimeout time.Duration
 	importTimeout time.Duration
@@ -164,7 +163,7 @@ func New(o Options) *Handler {
 	h := &Handler{
 		cache: o.Cache, log: o.Cache.Log(), logger: logger, guard: o.Guard, signer: o.Signer,
 		placement: o.Placement, readTimeout: timeout, events: o.Events, limits: bounds, egress: egress, now: now,
-		compaction: o.Compaction, node: o.Node, members: o.Members,
+		compaction: o.Compaction, node: o.Node,
 		exportTimeout: exportTimeout, importTimeout: importTimeout,
 	}
 	h.operations = limits.NewBuckets(OperationsPerMinute, OperationsPerMinute, limits.IdleBucket, now)

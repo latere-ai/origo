@@ -135,10 +135,10 @@ and no log line. A repository that already has history is 409
 `repo_not_empty`: import into an empty repository, or create a new one
 and transfer the name.
 
-A node that dies mid-import leaves the repository importing. Another
-node frees it 45 minutes later with `import_error: "import node lost"`;
-a node that restarts under the same name frees its own at start-up with
-`"import node restarted"`. Either way the repository accepts a new
+A node that dies mid-import leaves the repository importing. Any node
+frees it 45 minutes after the import started, with
+`import_error: "import node lost"`; a node that restarts under the same
+name frees its own at start-up with `"import node restarted"`. Either way the repository accepts a new
 import and nothing was committed.
 
 ## Deleting and its hold

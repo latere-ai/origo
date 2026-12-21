@@ -241,7 +241,7 @@ func TestImportLeaseExpires(t *testing.T) {
 	if st := h.state(repoA); st.State != ImportRunning {
 		t.Fatalf("state inside the lease: %+v", st)
 	}
-	// Past it, with the node out of the live set, the lease is cleared.
+	// Past it the lease is cleared.
 	now = started.Add(ImportLease)
 	st := h.state(repoA)
 	if st.State != ImportFailed || st.Error != ErrorNodeLost {
@@ -257,14 +257,40 @@ func TestImportLeaseExpires(t *testing.T) {
 	}
 	h.handler.Wait()
 
-	// A lease whose node is still in the live set is honored whatever
-	// its age.
+	// The lease of a node that is still live ends the same way: no run
+	// lasts that long.
 	now = started
 	writeLease(t, h, repoA, "origod-2", started)
-	now = started.Add(2 * ImportLease)
-	if st := h.state(repoA); st.State != ImportRunning {
-		t.Fatalf("state under a live node's lease: %+v", st)
+	now = started.Add(ImportLease)
+	if st := h.state(repoA); st.State != ImportFailed || st.Error != ErrorNodeLost {
+		t.Fatalf("state past a live node's lease: %+v", st)
 	}
+}
+
+// TestImportPastItsDeadlineReportsFailed: a run its own deadline ended
+// records that and frees the repository, which accepts a new import.
+func TestImportPastItsDeadlineReportsFailed(t *testing.T) {
+	stub, egress := importStub(t)
+	// A call that takes time is one an ended context can cut short.
+	store := wal.NewMemStore()
+	store.SetLatency(time.Millisecond)
+	h := newHarness(t, egress, withStore(store), withNow(fixedClock()), withNode("origod-1", liveSet{"origod-1"}))
+	h.handler.importTimeout = 300 * time.Millisecond
+	h.create(repoA, "acme", "app")
+	stub.Hold()
+	defer stub.Release()
+	body := `{"source":"` + sourceURL(t, stub, "fixture") + `","token":"` + stub.Token() + `"}`
+	if status, out := h.do("POST", "/v1/repos/"+repoA+"/import", body); status != 202 {
+		t.Fatalf("import: %d %v", status, out)
+	}
+	h.handler.Wait()
+	if st := h.state(repoA); st.State != ImportFailed || st.Error == "" {
+		t.Fatalf("state after the deadline: %+v", st)
+	}
+	if status, out := h.do("POST", "/v1/repos/"+repoA+"/import", body); status != 202 {
+		t.Fatalf("a new import after the deadline: %d %v", status, out)
+	}
+	h.handler.Wait()
 }
 
 // TestRestartClearsOwnImportLeases is spec 019's restart criterion: a

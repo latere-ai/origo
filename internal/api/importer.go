@@ -11,7 +11,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -37,9 +36,13 @@ const (
 	// DefaultImportTimeout bounds one whole run: the clone, the repack,
 	// the connectivity check, the uploads, and the commit.
 	DefaultImportTimeout = 30 * time.Minute
-	// ImportLease is how long an importing_since whose node is out of
-	// the live set is honored before another node clears it.
+	// ImportLease is how long an importing_since is honored before any
+	// node clears it. It is longer than a run and the record of its
+	// result can take, so a lease that old belongs to no run.
 	ImportLease = 45 * time.Minute
+	// importRecordTimeout bounds the record of a run's result, which is
+	// written after the run's own deadline when that is what ended it.
+	importRecordTimeout = time.Minute
 )
 
 // The import states GET /v1/repos/{id}/import answers with.
@@ -59,13 +62,6 @@ const (
 
 // KindImported is the event a finished import emits.
 const KindImported = "imported"
-
-// Members is the live set of spec 005 as the import lease reads it:
-// only a node holding the gossip secret enters it, so a name outside it
-// is a node that is gone. A nil Members is this node alone.
-type Members interface {
-	Live() []string
-}
 
 type importRequest struct {
 	Source string `json:"source"`
@@ -192,32 +188,15 @@ func (h *Handler) importState(w http.ResponseWriter, r *http.Request) {
 	httpjson.Write(w, http.StatusOK, out)
 }
 
-// expireLease clears a lease whose node is gone: an importing_since
-// older than ImportLease whose import_node is not in the live set is a
-// node that died mid-import, and the repository accepts a new import
-// once it is cleared. A clearing write the bucket refuses leaves the
+// expireLease clears a lease older than ImportLease: no run lasts that
+// long, so its node died or could not record the result, and the
+// repository accepts a new import once it is cleared. A clearing write the bucket refuses leaves the
 // lease where it was, so m still reads running.
 func (h *Handler) expireLease(ctx context.Context, m *wal.Meta) {
-	if m.ImportingSince == nil {
-		return
-	}
-	if h.now().Sub(*m.ImportingSince) < ImportLease || h.isLive(m.ImportNode) {
+	if m.ImportingSince == nil || h.now().Sub(*m.ImportingSince) < ImportLease {
 		return
 	}
 	h.clearLease(ctx, m, ErrorNodeLost)
-}
-
-// isLive reports whether the node is in the live set of spec 005. A
-// handler with no membership is a single node, where only its own name
-// is live.
-func (h *Handler) isLive(node string) bool {
-	if node == "" {
-		return false
-	}
-	if h.members == nil {
-		return node == h.node
-	}
-	return slices.Contains(h.members.Live(), node)
 }
 
 // clearLease drops the lease and records why, so the repository reports
@@ -268,11 +247,15 @@ func (h *Handler) ClearImportLeases(ctx context.Context) error {
 
 // runImport is the whole procedure, under one deadline. Nothing is
 // committed when any step fails: the scratch directory is removed and
-// import_error says which step it was.
+// import_error says which step it was, the deadline included.
 func (h *Handler) runImport(ctx context.Context, id string, source *url.URL, token string, base *wal.Index, quota int64, by events.Pusher) {
 	dir := h.importDir(id)
 	defer func() { _ = os.RemoveAll(dir) }()
 	refs, bytes, err := h.mirror(ctx, id, source, token, base, quota, dir)
+	// The lease is held until the result is recorded, so the record does
+	// not end with the run's deadline.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), importRecordTimeout)
+	defer cancel()
 	m, rerr := h.log.ReadMeta(ctx, id)
 	if rerr != nil {
 		h.logger.ErrorContext(ctx, "import finished but meta is unreadable", "repo", id, "error", rerr)

@@ -142,11 +142,10 @@ two imports that start within one read-write window both run; the
 second one's `Log.Commit` loses its round to the first, its callback
 refuses like a compaction's (spec 006), and it ends with
 `import_error: "not empty"`, so the log never holds two imports. A node that reads an `importing_since` older than 45 minutes
-whose `import_node` is not in the live set of spec 005 (a set only a
-node holding the gossip secret can enter) clears both
-and sets `import_error: "import node lost"`, so a node killed
-mid-import leaves a repository that reports `failed` and accepts a new
-import within 45 minutes. A node that starts also clears every lease
+clears both and sets `import_error: "import node lost"`: no run lasts
+that long, so a node killed mid-import, or one that could not record how
+its run ended, leaves a repository that reports `failed` and accepts a
+new import within 45 minutes. A node that starts also clears every lease
 naming itself: it lists the repositories under its scratch directory,
 which is where a running import leaves a directory, and for each whose
 `meta` carries its own name in `import_node` writes `import_error:

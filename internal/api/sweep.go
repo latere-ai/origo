@@ -76,6 +76,13 @@ type SweepReport struct {
 	Skipped int `json:"skipped"`
 }
 
+// Members is the live set of spec 005 as the weekly sweep reads it: only
+// a node holding the gossip secret enters it, so a name outside it is a
+// node that is gone. A nil Members is this node alone.
+type Members interface {
+	Live() []string
+}
+
 // SweeperOptions configures a Sweeper.
 type SweeperOptions struct {
 	// Log is the log whose prefix the sweep walks; required.

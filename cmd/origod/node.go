@@ -309,8 +309,8 @@ func newNode(cfg *config.Config, logger *slog.Logger) (*node, error) {
 	git.Register(app)
 	n.egress = api.NewEgress(api.EgressOptions{Allow: cfg.EgressAllow, Pinned: cfg.EgressPinned, ClusterCIDRs: cfg.ClusterCIDRs, Roots: cfg.EgressCA})
 	// The administration operations of spec 019 need the node's own
-	// name for an import lease, the live set the lease and the weekly
-	// sweep read, and the compaction manager the gc endpoint drives.
+	// name for an import lease, the live set the weekly sweep reads, and
+	// the compaction manager the gc endpoint drives.
 	n.api = newHandler(api.Options{
 		Cache: n.cache, Logger: logger, Guard: guard, Signer: n.signer, Events: n.events,
 		Placement: n.set, Limits: n.limits, Egress: n.egress,

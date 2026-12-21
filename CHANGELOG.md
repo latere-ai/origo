@@ -42,6 +42,11 @@ committed: the commit log already holds that.
   node.** After `topic` was deleted and `topic/x` pushed, a node that held
   `topic` answered `storage_unavailable` for the repository.
 
+- **An import that runs out of time says so and frees the repository.**
+  It had read `running` for good and kept every push and every new import
+  out. A repository held by such an import is freed the next time its
+  import state is read.
+
 ## v0.17.3 - 2026-12-12
 
 ### Changed

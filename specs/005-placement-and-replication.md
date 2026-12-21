@@ -66,10 +66,9 @@ other's address in its peer list. The live node set is the names heard, by heart
 announcement that carried a valid MAC, in the last 60 seconds, plus the
 node's own name, which is always in the set. A node with a single-node
 set is preferred for everything. The set is what placement, the
-compaction primary (spec 006), the import lease (spec 019), the orphan
-sweep (spec 019), and the event repair sweep (spec 008) read; each of
-those also needs the time a node was last heard, which the set records
-per name.
+compaction primary (spec 006), the orphan sweep (spec 019), and the
+event repair sweep (spec 008) read; the last of those also needs the
+time a node was last heard, which the set records per name.
 
 | Header | Meaning |
 |---|---|
