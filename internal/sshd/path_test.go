@@ -28,6 +28,9 @@ func TestSSHPathForms(t *testing.T) {
 		{"r/" + id + ".git", auth.RepoRef{ID: id}},
 		{"/r/" + id, auth.RepoRef{ID: id}},
 		{"r/" + id, auth.RepoRef{ID: id}},
+		// r and v1 are reserved for an owner and free for a slug.
+		{"/acme/r.git", auth.RepoRef{Owner: "acme", Slug: "r"}},
+		{"/acme/v1.git", auth.RepoRef{Owner: "acme", Slug: "v1"}},
 	} {
 		got, err := ParsePath(c.in)
 		if err != nil || got != c.want {
@@ -126,11 +129,8 @@ func FuzzSSHPath(f *testing.F) {
 				t.Fatalf("ParsePath(%q) = %+v: the id form carries a name", in, ref)
 			}
 		default:
-			if !wal.ValidLabel(ref.Owner) || !wal.ValidLabel(ref.Slug) {
+			if !wal.ValidOwner(ref.Owner) || !wal.ValidLabel(ref.Slug) {
 				t.Fatalf("ParsePath(%q) accepted %q/%q, which the log refuses", in, ref.Owner, ref.Slug)
-			}
-			if ReservedOwners[ref.Owner] {
-				t.Fatalf("ParsePath(%q) accepted the reserved owner %q", in, ref.Owner)
 			}
 		}
 	})

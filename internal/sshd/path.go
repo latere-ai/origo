@@ -33,8 +33,9 @@ var errPath = errors.New("the repository argument is not a path this server serv
 //
 // ~owner/slug.git is refused: the tilde form is a home-directory
 // convention and Origo has no filesystem to resolve it against.
-// Everything else is refused too. Owner and slug pass spec 003's
-// grammar here, so a path is never a string a subprocess sees.
+// Everything else is refused too. Owner and slug pass the functions the
+// create endpoint applies, so a path is never a string a subprocess sees
+// and every repository that has a name is reached by it.
 func ParsePath(arg string) (auth.RepoRef, error) {
 	if arg == "" || len(arg) > MaxPathBytes {
 		return auth.RepoRef{}, errPath
@@ -53,22 +54,11 @@ func ParsePath(arg string) (auth.RepoRef, error) {
 		}
 		return auth.RepoRef{ID: slug}, nil
 	}
-	if !validName(owner) || !validName(slug) {
+	if !wal.ValidOwner(owner) || !wal.ValidLabel(slug) {
 		return auth.RepoRef{}, errPath
 	}
 	return auth.RepoRef{Owner: owner, Slug: slug}, nil
 }
-
-// ReservedOwners are the path segments the public surface uses itself
-// (spec 003): the id form and the JSON API share the name form's path
-// space, so neither is a name a repository can take.
-var ReservedOwners = map[string]bool{"r": true, "v1": true}
-
-// validName is spec 003's grammar for an owner or a slug, which is
-// wal.ValidLabel, the same function the create endpoint applies, with
-// the reserved segments removed. Nothing is reimplemented here: a path
-// this package accepts is a name the log would accept.
-func validName(s string) bool { return wal.ValidLabel(s) && !ReservedOwners[s] }
 
 // ParseCommand splits an exec request into the service and its one
 // argument. The surface is a maintained list of two entries and

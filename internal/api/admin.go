@@ -90,7 +90,7 @@ func label(owner, slug string) map[string]any {
 // on without inspecting a rename. Nothing is emitted when neither label
 // changes, because nothing changed.
 func (h *Handler) rename(w http.ResponseWriter, r *http.Request, m *wal.Meta, owner, slug, kind string) (*wal.Meta, bool) {
-	if !wal.ValidLabel(owner) || reservedOwners[owner] {
+	if !wal.ValidOwner(owner) {
 		invalid(w, "owner must be a URL-safe label and not a reserved path segment", "owner")
 		return nil, false
 	}

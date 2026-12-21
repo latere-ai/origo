@@ -80,6 +80,9 @@ committed: the commit log already holds that.
   node that is told to stop waits up to 60 seconds for the sessions it
   serves, as it does for requests over HTTPS.
 
+- **A repository named `r` or `v1` is reached over SSH by its name.** Both
+  are reserved for an owner only, as they were over HTTPS.
+
 ## v0.17.3 - 2026-12-12
 
 ### Changed

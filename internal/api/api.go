@@ -215,9 +215,6 @@ type Repository struct {
 	VerifiedEqual *bool      `json:"verified_equal"`
 }
 
-// reservedOwners are path prefixes the public surface uses itself.
-var reservedOwners = map[string]bool{"r": true, "v1": true}
-
 type createRequest struct {
 	ID            string `json:"id"`
 	Owner         string `json:"owner"`
@@ -256,7 +253,7 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
 	case !wal.ValidID(req.ID):
 		invalid(w, "id must be a lower-case UUID", "id")
 		return
-	case !wal.ValidLabel(req.Owner) || reservedOwners[req.Owner]:
+	case !wal.ValidOwner(req.Owner):
 		invalid(w, "owner must be a URL-safe label and not a reserved path segment", "owner")
 		return
 	case !wal.ValidLabel(req.Slug):

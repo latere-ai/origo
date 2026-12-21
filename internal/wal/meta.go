@@ -70,6 +70,11 @@ func ValidID(id string) bool { return idRe.MatchString(id) }
 // ValidLabel reports whether an owner or slug is a URL-safe label.
 func ValidLabel(s string) bool { return labelRe.MatchString(s) && s != "." && s != ".." }
 
+// ValidOwner reports whether an owner is a label and not one of the two
+// path segments the public surface uses itself (spec 003): r begins the id
+// form of a repository URL and v1 the JSON API. A slug may be either.
+func ValidOwner(s string) bool { return ValidLabel(s) && s != "r" && s != "v1" }
+
 func (l *Log) metaKey(id string) string { return l.key(id, "meta") }
 
 func (l *Log) nameKey(owner, slug string) string { return l.prefix + "names/" + owner + "/" + slug }
