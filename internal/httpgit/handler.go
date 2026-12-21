@@ -520,12 +520,9 @@ func (h *Handler) receivePack(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	defer endReceiveOnce()
-	rp, release, ok := h.acquire(w, r, id, true)
-	if !ok {
-		return
-	}
-	defer release()
-
+	// The body is on disk and parsed before the repository is locked for
+	// writing: a push takes as long to arrive as its client takes to send
+	// it, and no other request of the repository waits for that.
 	maxPush := h.limits.MaxPush()
 	if r.ContentLength > maxPush {
 		h.tooLarge(w, r, id, r.ContentLength, maxPush)
@@ -553,6 +550,11 @@ func (h *Handler) receivePack(w http.ResponseWriter, r *http.Request) {
 		contract.Write(w, http.StatusBadRequest, contract.CodeInvalid, map[string]any{"reason": err.Error()})
 		return
 	}
+	rp, release, ok := h.acquire(w, r, id, true)
+	if !ok {
+		return
+	}
+	defer release()
 	// The repository size rule of spec 012, measured before git runs:
 	// what the log holds plus the bytes under lfs/ plus this pack, and
 	// the references the index would hold after the push. A refusal

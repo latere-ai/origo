@@ -564,6 +564,12 @@ func (s *Server) run(ctx context.Context, ch ssh.Channel, subject, line string) 
 	}
 	s.limits.SetSubjectRate(subject, decision.RequestsPerMinute)
 
+	// A push over SSH holds the repository for writing while its client
+	// sends the pack, where a push over HTTP is spooled first. git reads the
+	// commands and the pack off the same open stream it advertised the
+	// references on, and nothing before git knows where the pack ends, so
+	// there is no complete body to wait for without the lease. The deadline
+	// httpgit runs git under bounds the wait.
 	lease, err := s.cache.Lease(ctx, ref.ID, action == auth.ActionWrite)
 	if err != nil {
 		switch {

@@ -51,6 +51,10 @@ committed: the commit log already holds that.
   for up to 30 seconds and had then written back the repository's settings
   as it found them at the start.
 
+- **A slow push over HTTPS holds up nobody else.** The node takes the
+  whole push in before it locks the repository, so clones, fetches and
+  other pushes go on while one client is still sending.
+
 ## v0.17.3 - 2026-12-12
 
 ### Changed

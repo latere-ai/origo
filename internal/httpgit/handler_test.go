@@ -505,6 +505,60 @@ func TestPushWhenTheLogRefusesTheCommit(t *testing.T) {
 // commits between the currency check and the index create: the create
 // answers 412, the catch-up applies the winner into the local copy, and
 // the push is replayed and lands on top.
+// TestAStalledPushBlocksNoRead: the repository is served while a client
+// is still sending its push.
+func TestAStalledPushBlocksNoRead(t *testing.T) {
+	n := newNode(t, wal.NewMemStore())
+	n.create(repoA, "acme", "app")
+	url := n.url("/r/" + repoA + ".git")
+	w := clone(t, url)
+	body, send := io.Pipe()
+	req, err := http.NewRequestWithContext(t.Context(), "POST", url+"/git-receive-pack", body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/x-git-receive-pack-request")
+	ended := make(chan error, 1)
+	go func() {
+		resp, err := n.srv.Client().Do(req)
+		if err == nil {
+			err = resp.Body.Close()
+		}
+		ended <- err
+	}()
+	if _, err := send.Write([]byte("00")); err != nil {
+		t.Fatal(err)
+	}
+	// The spool file is there once the handler reads the body.
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		spooled, err := filepath.Glob(filepath.Join(n.cache.SpoolDir(), "receive-*.body"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(spooled) == 1 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the push never reached the handler")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "git", "ls-remote", url)
+	cmd.Dir, cmd.Env, cmd.WaitDelay = w, gittest.Env(w), time.Second
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Errorf("a read while a push is being sent: %v\n%s", err, out)
+	}
+	if err := send.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-ended; err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestReferenceMovedBetweenAdvertisementAndPush(t *testing.T) {
 	store := wal.NewMemStore()
 	n := newNode(t, store)
