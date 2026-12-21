@@ -38,6 +38,10 @@ committed: the commit log already holds that.
   events.** Every node had read the event journals of every other node on
   each repair, live or not.
 
+- **A branch renamed into a directory of its old name reaches every
+  node.** After `topic` was deleted and `topic/x` pushed, a node that held
+  `topic` answered `storage_unavailable` for the repository.
+
 ## v0.17.3 - 2026-12-12
 
 ### Changed

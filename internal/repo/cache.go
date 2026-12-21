@@ -1059,7 +1059,10 @@ func (c *Cache) indexPackFile(ctx context.Context, r *Repo, f *os.File) error {
 	return nil
 }
 
-// reconcileRefs makes the local references exactly the index's map.
+// reconcileRefs makes the local references exactly the index's map. The
+// deletions are a transaction of their own before the updates: within one,
+// git refuses a name beside a deleted one that shares it as a directory
+// (refs/heads/topic/x after refs/heads/topic).
 func (c *Cache) reconcileRefs(ctx context.Context, r *Repo, ix *wal.Index) error {
 	out, err := c.git.Run(ctx, r.Dir, nil, "for-each-ref", "--format=%(refname) %(objectname)")
 	if err != nil {
@@ -1072,22 +1075,25 @@ func (c *Cache) reconcileRefs(ctx context.Context, r *Repo, ix *wal.Index) error
 			local[name] = sha
 		}
 	}
-	var script bytes.Buffer
+	var deletes, updates bytes.Buffer
 	for name, sha := range ix.Refs {
 		if name == "HEAD" {
 			continue
 		}
 		if local[name] != sha {
-			fmt.Fprintf(&script, "update %s %s\n", name, sha)
+			fmt.Fprintf(&updates, "update %s %s\n", name, sha)
 		}
 	}
 	for name := range local {
 		if _, ok := ix.Refs[name]; !ok {
-			fmt.Fprintf(&script, "delete %s\n", name)
+			fmt.Fprintf(&deletes, "delete %s\n", name)
 		}
 	}
-	if script.Len() > 0 {
-		if _, err := c.git.Run(ctx, r.Dir, &script, "update-ref", "--stdin"); err != nil {
+	for _, script := range []*bytes.Buffer{&deletes, &updates} {
+		if script.Len() == 0 {
+			continue
+		}
+		if _, err := c.git.Run(ctx, r.Dir, script, "update-ref", "--stdin"); err != nil {
 			return err
 		}
 	}

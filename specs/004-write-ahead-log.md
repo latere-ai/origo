@@ -255,8 +255,10 @@ lock, applies, and downgrades. `Apply` does, in order:
    run (spec 005's materialization budget), and the references are
    left to step 4, which sets values and compares none.
 4. Reconcile the whole reference map to the index with `git
-   for-each-ref` and one `update-ref --stdin`, so the copy equals the
-   index whatever it held before.
+   for-each-ref` and `update-ref --stdin`, once for the deletions and
+   then once for the updates, because git refuses `topic/x` in the
+   transaction that deletes `topic`. The copy then equals the index
+   whatever it held before.
 5. Write `<ORIGO_DATA_DIR>/repos/<id>.origo.json` as `{"seq": n}`.
 
 Materialization is idempotent and resumable. A git error whose stderr

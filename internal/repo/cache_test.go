@@ -133,6 +133,34 @@ func TestMaterializeFromAnEmptyDiskThenCatchUp(t *testing.T) {
 	}
 }
 
+// TestCatchUpRenamesIntoADirectory: a copy that holds a branch follows the
+// log over its deletion and the creation of a name git keeps in a
+// directory of the old one, and back.
+func TestCatchUpRenamesIntoADirectory(t *testing.T) {
+	h := newHarness(t)
+	c1 := h.src.Commit("a.txt", "one", "first")
+	h.push("refs/heads/main", wal.ZeroSHA, c1, h.src.Pack(c1))
+	h.push("refs/heads/topic", wal.ZeroSHA, c1, nil)
+	_, release := h.acquire(false)
+	release()
+
+	h.push("refs/heads/topic", c1, wal.ZeroSHA, nil)
+	h.push("refs/heads/topic/x", wal.ZeroSHA, c1, nil)
+	r, release := h.acquire(false)
+	release()
+	if h.localRef(r, "refs/heads/topic/x") != c1 || h.localRef(r, "refs/heads/topic") != "" {
+		t.Fatal("the copy did not follow the rename into a directory")
+	}
+
+	h.push("refs/heads/topic/x", c1, wal.ZeroSHA, nil)
+	h.push("refs/heads/topic", wal.ZeroSHA, c1, nil)
+	r, release = h.acquire(false)
+	release()
+	if h.localRef(r, "refs/heads/topic") != c1 || h.localRef(r, "refs/heads/topic/x") != "" {
+		t.Fatal("the copy did not follow the rename out of the directory")
+	}
+}
+
 func TestStateSurvivesAProcessRestart(t *testing.T) {
 	h := newHarness(t)
 	c1 := h.src.Commit("a.txt", "one", "first")
