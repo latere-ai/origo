@@ -48,7 +48,7 @@ Defined by [003 protocol contract](../../specs/003-protocol-contract.md).
 
 | Method | Path | Request | Response |
 |---|---|---|---|
-| POST | `/v1/repos` | `{"id", "owner", "slug", "default_branch"}`; `default_branch` defaults to `main` and must be a valid branch name | 201 with the representation; 409 `repo_exists` on a duplicate id or a taken `owner/slug`; 400 `invalid_request` |
+| POST | `/v1/repos` | `{"id", "owner", "slug", "default_branch"}`; `default_branch` defaults to `main` and must be a valid branch name | 201 with the representation; 409 `repo_exists` on a duplicate id or a taken `owner/slug`; 400 `invalid_request`. A create that failed between its writes is finished by the same request from the same subject |
 | GET | `/v1/repos/{id}` |  | 200 `{"id", "owner", "slug", "default_branch", "size_bytes", "head", "updated_at"}`; 404 `repo_not_found` for an unknown, malformed, or deleted id; 410 `gone` for a purged id (spec 019). Other specs add fields to the representation and own them: `pushed_at` (spec 009), `frozen_at` (spec 019), `verified_at` and `verified_equal` (spec 014); each is null until its operation ran |
 | PATCH | `/v1/repos/{id}` | any subset of `{"owner", "slug", "default_branch"}` | 200 with the representation; a rename takes effect at once and the old URL answers 404; `default_branch` moves `HEAD` through the log; 409 `repo_exists` when the name is taken |
 | DELETE | `/v1/repos/{id}` |  | 202 `{"id", "deleted_at", "purge_after"}`; every other endpoint answers 404 from then on and 410 `gone` once the objects are purged after the 7 day hold (spec 019); repeated on a deleted repository, 202 with the original times |

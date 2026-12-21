@@ -158,7 +158,7 @@ paths:
     post:
       operationId: postV1Repos
       summary: Create repository
-      description: "**Request:** `{\"id\", \"owner\", \"slug\", \"default_branch\"}`; `default_branch` defaults to `main` and must be a valid branch name\n\n**Response:** 201 with the representation; 409 `repo_exists` on a duplicate id or a taken `owner/slug`; 400 `invalid_request`"
+      description: "**Request:** `{\"id\", \"owner\", \"slug\", \"default_branch\"}`; `default_branch` defaults to `main` and must be a valid branch name\n\n**Response:** 201 with the representation; 409 `repo_exists` on a duplicate id or a taken `owner/slug`; 400 `invalid_request`. A create that failed between its writes is finished by the same request from the same subject"
       tags:
       - repositories
       security:
