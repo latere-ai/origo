@@ -458,11 +458,7 @@ func (l *Log) Commit(ctx context.Context, repo string, base *Index, e Entry, cat
 		if err := l.failpoint(FailpointBeforeIndex); err != nil {
 			return nil, err
 		}
-		next, err := l.nextIndex(base, seq, key, at, e)
-		if err != nil {
-			return nil, err
-		}
-		data, err := EncodeIndex(next)
+		next, data, err := nextIndex(base, seq, key, at, e)
 		if err != nil {
 			return nil, err
 		}
@@ -565,7 +561,9 @@ func (l *Log) writeEntry(ctx context.Context, repo string, seq uint64, e Entry) 
 	return key, h, nil
 }
 
-func (l *Log) nextIndex(base *Index, seq uint64, key string, at time.Time, e Entry) (*Index, error) {
+// nextIndex is the index object an entry leads to on top of base, and its
+// encoding, which is parsed as a reader parses it before it is written.
+func nextIndex(base *Index, seq uint64, key string, at time.Time, e Entry) (*Index, []byte, error) {
 	next := base.Clone()
 	next.V = Version
 	next.Seq = seq
@@ -608,13 +606,12 @@ func (l *Log) nextIndex(base *Index, seq uint64, key string, at time.Time, e Ent
 	case !e.Deleted:
 		next.DeletedAt = nil
 	}
-	if _, err := ParseIndex(mustJSON(next)); err != nil {
-		return nil, err
+	data, err := EncodeIndex(next)
+	if err != nil {
+		return nil, nil, err
 	}
-	return next, nil
-}
-
-func mustJSON(ix *Index) []byte {
-	b, _ := EncodeIndex(ix)
-	return b
+	if _, err := ParseIndex(data); err != nil {
+		return nil, nil, err
+	}
+	return next, data, nil
 }
