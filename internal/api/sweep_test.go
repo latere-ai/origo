@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"testing"
@@ -160,35 +161,146 @@ func TestOrphanSweepRunsOnOneNode(t *testing.T) {
 	}
 }
 
-// TestSweepLeavesARepositoryItCannotRead is the sweep's caution: an
-// index it cannot read leaves every object of that repository alone,
-// because an outage is not a reason to call them orphans.
+// TestSweepLeavesARepositoryItCannotRead is the sweep's caution: a
+// repository any read of which fails keeps every object it holds, past
+// the hold as before it, and the report counts it. The repository beside
+// it is swept as usual.
 func TestSweepLeavesARepositoryItCannotRead(t *testing.T) {
-	ctx := context.Background()
-	now := newTestClock(time.Date(2026, 9, 6, 3, 0, 0, 0, time.UTC))
-	clock := now.Now
-	store := wal.NewMemStore()
-	store.SetClock(clock)
-	h := newHarness(t, withStore(store), withNow(clock), withNode("origod-0"))
-	h.create(repoA, "acme", "app")
-	prefix := h.log.RepoPrefix(repoA)
-	if _, err := store.Put(ctx, prefix+wal.EntryKey(9, "deadbeefdeadbeef"), wal.BytesBody([]byte("orphan"))); err != nil {
-		t.Fatal(err)
+	unreadable := errors.New("bucket unreadable")
+	of := func(op, key string, ops ...string) bool {
+		return slices.Contains(ops, op) && strings.Contains(key, "/"+repoA+"/")
 	}
-	now.Add(OrphanAge)
-	store.SetFault(func(op, key string) error {
-		if op == "Get" && strings.Contains(key, "/index/") {
-			return errors.New("index unreadable")
+	for _, tc := range []struct {
+		name  string
+		fault func(op, key string) error
+	}{
+		{"the index does not read", func(op, key string) error {
+			if of(op, key, "Get") && strings.Contains(key, "/index/") {
+				return unreadable
+			}
+			return nil
+		}},
+		{"nothing of the repository reads or lists", func(op, key string) error {
+			if of(op, key, "Get", "Head", "List") {
+				return unreadable
+			}
+			return nil
+		}},
+		{"the index is listed and then not found", func(op, key string) error {
+			if of(op, key, "Get", "Head") {
+				return wal.ErrNotFound
+			}
+			return nil
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			now := newTestClock(time.Date(2026, 9, 6, 3, 0, 0, 0, time.UTC))
+			store := wal.NewMemStore()
+			store.SetClock(now.Now)
+			h := newHarness(t, withStore(store), withNow(now.Now), withNode("origod-0"))
+			h.create(repoA, "acme", "app")
+			h.create(repoB, "acme", "lib")
+			var orphans []string
+			for _, id := range []string{repoA, repoB} {
+				key := h.log.RepoPrefix(id) + wal.EntryKey(9, "deadbeefdeadbeef")
+				if _, err := store.Put(ctx, key, wal.BytesBody([]byte("orphan"))); err != nil {
+					t.Fatal(err)
+				}
+				orphans = append(orphans, key)
+			}
+			before := store.Keys()
+			now.Add(OrphanHold)
+			store.SetFault(tc.fault)
+			rep, err := h.sweeper().Sweep(ctx)
+			store.SetFault(nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if rep.Skipped != 1 || rep.Deleted != 1 || !slices.Equal(rep.Keys, orphans[1:]) {
+				t.Fatalf("the sweep reports %+v", rep)
+			}
+			for _, key := range before {
+				if key == orphans[1] {
+					continue
+				}
+				if _, err := store.Head(ctx, key); err != nil {
+					t.Errorf("%s is gone after the sweep: %v", key, err)
+				}
+			}
+			if _, _, err := h.log.Newest(ctx, repoA, 0, false); err != nil {
+				t.Errorf("the repository does not read after the sweep: %v", err)
+			}
+		})
+	}
+}
+
+// TestSweepKeepsEveryRepositoryThroughAnOutage is the same caution under
+// the storage breakers: reads that fail right after the listing leave
+// the deletes working, and no repository loses an object.
+func TestSweepKeepsEveryRepositoryThroughAnOutage(t *testing.T) {
+	now := newTestClock(time.Date(2026, 9, 6, 3, 0, 0, 0, time.UTC))
+	store := wal.NewMemStore()
+	store.SetClock(now.Now)
+	h := newHarness(t, withStore(store), withNow(now.Now), withNode("origod-0"),
+		withWrap(func(s wal.Store) wal.Store { return wal.NewBreakerStore(wal.BreakerOptions{Store: s}) }))
+	h.create(repoA, "acme", "app")
+	h.create(repoB, "acme", "lib")
+	before := store.Keys()
+	now.Add(OrphanHold)
+	listed := false
+	store.SetFault(func(op, _ string) error {
+		if op == "List" && !listed {
+			listed = true
+			return nil
+		}
+		if op == "Get" || op == "Head" || op == "List" {
+			return errors.New("slow down")
 		}
 		return nil
 	})
-	rep, err := h.sweeper().Sweep(ctx)
+	rep, err := h.sweeper().Sweep(context.Background())
 	store.SetFault(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rep.Orphans != 0 {
-		t.Fatalf("a repository whose index failed produced %d orphans: %v", rep.Orphans, rep.Keys)
+	if rep.Skipped != 2 || rep.Orphans != 0 || rep.Deleted != 0 {
+		t.Fatalf("a sweep in an outage reports %+v", rep)
+	}
+	for _, key := range before {
+		if _, err := store.Head(context.Background(), key); err != nil {
+			t.Errorf("%s is gone after the sweep: %v", key, err)
+		}
+	}
+}
+
+// TestSweepLogsItsReport is the log line of a run: the counters, and the
+// orphans by key only when there are any.
+func TestSweepLogsItsReport(t *testing.T) {
+	ctx := context.Background()
+	now := newTestClock(time.Date(2026, 9, 6, 3, 0, 0, 0, time.UTC))
+	store := wal.NewMemStore()
+	store.SetClock(now.Now)
+	h := newHarness(t, withStore(store), withNow(now.Now))
+	var out bytes.Buffer
+	sweeper := NewSweeper(SweeperOptions{Log: h.log, Node: "origod-0", Now: now.Now, Logger: slog.New(slog.NewJSONHandler(&out, nil))})
+	if _, err := sweeper.Sweep(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if line := out.String(); strings.Contains(line, `"keys"`) || !strings.Contains(line, `"skipped":0`) {
+		t.Fatalf("a sweep with no orphan logged %s", line)
+	}
+	out.Reset()
+	key := h.log.Prefix() + "scratch/left-behind"
+	if _, err := store.Put(ctx, key, wal.BytesBody([]byte("x"))); err != nil {
+		t.Fatal(err)
+	}
+	now.Add(OrphanAge)
+	if _, err := sweeper.Sweep(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if line := out.String(); !strings.Contains(line, `"keys":["`+key+`"]`) {
+		t.Fatalf("a sweep with one orphan logged %s", line)
 	}
 }
 

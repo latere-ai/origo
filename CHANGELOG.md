@@ -10,6 +10,14 @@ committed: the commit log already holds that.
 
 ## Unreleased
 
+### Fixed
+
+- **The weekly orphan sweep leaves a repository it cannot read alone.**
+  When any read of a repository fails, the sweep keeps every object that
+  repository holds, counts it as `skipped` in its report and its log line,
+  and looks again the next week. The log line now names the orphans it
+  found, which it had printed as an empty value.
+
 ## v0.17.3 - 2026-12-12
 
 ### Changed

@@ -220,6 +220,10 @@ the sweep to the next name with no configuration. It reports:
   line, so you can see what wrote it before it goes.
 - `origo_storage_bytes`, the bytes under the prefix.
 
+A repository whose index the sweep cannot read keeps every object it
+holds until a later sweep reads it. The `skipped` field of the log line
+counts those, and a `sweep left a repository alone` warning names each.
+
 Every node reports the same two figures: the sweeping node writes its
 report to `origo/sweep/latest` and the others read it. To bound total
 storage yourself, sum `size_bytes` and `lfs_bytes` over `stats`.

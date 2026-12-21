@@ -177,7 +177,10 @@ metadata names and older than a day is an orphan, and so is every
 object under `origo/` outside them, which the sweep reports with its
 key so an operator sees what wrote it. It reports the orphan count as
 `origo_orphan_objects`, deletes the orphans after 7 days, and reports
-the bytes under the prefix as `origo_storage_bytes`. The sweep is
+the bytes under the prefix as `origo_storage_bytes`. What a repository
+holds comes from that one listing, and a repository whose newest index
+cannot be read keeps every object it holds in that run and is counted
+in the report's `skipped`. The sweep is
 `api.Sweeper` over a `*wal.Log` alone rather than a method on the
 handler, so a test and the cluster job can run one over a bucket
 without a cache, a guard, or a signer. The sweep runs on Sundays at 03:00 UTC on one

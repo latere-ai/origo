@@ -10,10 +10,9 @@ import (
 	"errors"
 	"io"
 	"log/slog"
-	"path"
+	"maps"
 	"regexp"
 	"slices"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -72,6 +71,9 @@ type SweepReport struct {
 	// Unknown is how many of the orphans sit outside every prefix the
 	// deck defines, which is what an operator reads first.
 	Unknown int `json:"unknown"`
+	// Skipped is how many repositories the run could not read and left
+	// alone: none of their objects is counted as an orphan or deleted.
+	Skipped int `json:"skipped"`
 }
 
 // SweeperOptions configures a Sweeper.
@@ -188,7 +190,7 @@ func (s *Sweeper) sweepNode() string {
 	return slices.Min(live)
 }
 
-// readSweepReport takes the two gauges from the last run the sweeping
+// readReport takes the two gauges from the last run the sweeping
 // node wrote.
 func (s *Sweeper) readReport(ctx context.Context) {
 	rc, _, err := s.log.Store().Get(ctx, s.log.Prefix()+SweepKey, "")
@@ -218,10 +220,11 @@ func (s *Sweeper) Sweep(ctx context.Context) (SweepReport, error) {
 	if err != nil {
 		return rep, err
 	}
-	known, err := s.knownKeys(ctx, objects)
+	known, skipped, err := s.knownKeys(ctx, objects)
 	if err != nil {
 		return rep, err
 	}
+	rep.Skipped = skipped
 	var errs []error
 	for _, o := range objects {
 		rep.StorageBytes += o.Size
@@ -252,8 +255,12 @@ func (s *Sweeper) Sweep(ctx context.Context) (SweepReport, error) {
 	if err := s.writeReport(ctx, rep); err != nil {
 		errs = append(errs, err)
 	}
-	s.logger.InfoContext(ctx, "orphan sweep", "orphans", rep.Orphans, "unknown", rep.Unknown,
-		"deleted", rep.Deleted, "storage_bytes", rep.StorageBytes, "keys", slog.Any("keys", rep.Keys))
+	attrs := []any{"orphans", rep.Orphans, "unknown", rep.Unknown, "deleted", rep.Deleted,
+		"skipped", rep.Skipped, "storage_bytes", rep.StorageBytes}
+	if len(rep.Keys) > 0 {
+		attrs = append(attrs, "keys", rep.Keys)
+	}
+	s.logger.InfoContext(ctx, "orphan sweep", attrs...)
 	return rep, errors.Join(errs...)
 }
 
@@ -315,16 +322,17 @@ func defined(rel string) bool {
 	return false
 }
 
-// knownKeys is every key an index, a marker, or metadata names. The
-// listing is walked once per repository so the newest index and the
-// verification markers are read once each.
-func (s *Sweeper) knownKeys(ctx context.Context, objects []wal.Object) (map[string]bool, error) {
+// knownKeys is every key an index, a marker, or metadata names, and how
+// many repositories were left alone because they could not be read. The
+// one listing of the run says what each repository holds, so the newest
+// index is the only object read per repository.
+func (s *Sweeper) knownKeys(ctx context.Context, objects []wal.Object) (map[string]bool, int, error) {
 	known := make(map[string]bool, len(objects))
-	ids := map[string]bool{}
+	repos := map[string][]string{}
 	for _, o := range objects {
 		rel := strings.TrimPrefix(o.Key, s.log.Prefix())
 		if m := repoKeyRe.FindStringSubmatch(rel); m != nil {
-			ids[m[1]] = true
+			repos[m[1]] = append(repos[m[1]], m[2])
 			continue
 		}
 		// Everything outside repos/ that the deck defines is named by
@@ -334,46 +342,45 @@ func (s *Sweeper) knownKeys(ctx context.Context, objects []wal.Object) (map[stri
 			known[o.Key] = true
 		}
 	}
-	sorted := make([]string, 0, len(ids))
-	for id := range ids {
-		sorted = append(sorted, id)
-	}
-	sort.Strings(sorted)
-	for _, id := range sorted {
+	skipped := 0
+	for _, id := range slices.Sorted(maps.Keys(repos)) {
 		if ctx.Err() != nil {
-			return nil, ctx.Err()
+			return nil, 0, ctx.Err()
 		}
-		s.knownForRepo(ctx, id, known)
+		if !s.knownForRepo(ctx, id, repos[id], known) {
+			skipped++
+		}
 	}
-	return known, nil
+	return known, skipped, nil
 }
 
 // knownForRepo marks the keys of one repository an index, a marker, or
-// its metadata names.
-func (s *Sweeper) knownForRepo(ctx context.Context, id string, known map[string]bool) {
+// its metadata names, out of held, the keys the listing found under it.
+// A repository whose newest index cannot be read keeps every key it
+// holds, and the answer is false.
+func (s *Sweeper) knownForRepo(ctx context.Context, id string, held []string, known map[string]bool) bool {
 	prefix := s.log.RepoPrefix(id)
 	known[prefix+"meta"] = true
 	known[prefix+wal.LatestKey] = true
 	ix, _, err := s.log.Newest(ctx, id, 0, false)
-	switch {
-	case errors.Is(err, wal.ErrNotFound):
+	indexed := slices.ContainsFunc(held, func(rel string) bool {
+		return rel != wal.LatestKey && strings.HasPrefix(rel, "index/")
+	})
+	if errors.Is(err, wal.ErrNotFound) && !indexed {
 		// A purge left the tombstone and nothing else, which the two
 		// keys above already cover.
-		return
-	case err != nil:
-		// An outage or a corrupt index is not a reason to call a
-		// repository's objects orphans: every one of them is left alone
-		// until a week from now.
-		s.logger.WarnContext(ctx, "sweep left a repository alone", "repo", id, "error", err)
-		for _, o := range s.repoObjects(ctx, id, "") {
-			known[o] = true
-		}
-		return
+		return true
 	}
-	// Index objects are never orphans: the currency check of spec 006
-	// reads a 404 on index/<n+1> as proof a copy is current.
-	for _, o := range s.repoObjects(ctx, id, "index/") {
-		known[o] = true
+	if err != nil {
+		// An outage, a corrupt index, or an index the listing holds and
+		// the read does not is not a reason to call a repository's
+		// objects orphans: every one of them is left alone until a week
+		// from now.
+		s.logger.WarnContext(ctx, "sweep left a repository alone", "repo", id, "error", err)
+		for _, rel := range held {
+			known[prefix+rel] = true
+		}
+		return false
 	}
 	for _, e := range ix.Entries {
 		known[prefix+e.Key] = true
@@ -382,34 +389,19 @@ func (s *Sweeper) knownForRepo(ctx context.Context, id string, known map[string]
 		known[prefix+p] = true
 		known[prefix+strings.TrimSuffix(p, ".pack")+".idx"] = true
 	}
-	// An LFS object is named by its verification marker (spec 010); one
-	// without a marker is an orphan of its own, deleted OrphanHold
-	// after its upload.
-	for _, o := range s.repoObjects(ctx, id, "lfs/verified/") {
-		known[o] = true
-		known[prefix+"lfs/"+path.Base(o)] = true
-	}
-}
-
-// repoObjects lists the keys under one repository's sub-prefix.
-func (s *Sweeper) repoObjects(ctx context.Context, id, sub string) []string {
-	var (
-		out   []string
-		after string
-	)
-	prefix := s.log.RepoPrefix(id) + sub
-	for {
-		res, err := s.log.Store().List(ctx, wal.ListOptions{Prefix: prefix, StartAfter: after, Max: 1000})
-		if err != nil {
-			s.logger.WarnContext(ctx, "sweep listing failed", "repo", id, "prefix", sub, "error", err)
-			return out
+	for _, rel := range held {
+		// Index objects are never orphans: the currency check of spec 006
+		// reads a 404 on index/<n+1> as proof a copy is current.
+		if strings.HasPrefix(rel, "index/") {
+			known[prefix+rel] = true
 		}
-		for _, o := range res.Objects {
-			out = append(out, o.Key)
-			after = o.Key
-		}
-		if !res.Truncated || len(res.Objects) == 0 {
-			return out
+		// An LFS object is named by its verification marker (spec 010);
+		// one without a marker is an orphan of its own, deleted
+		// OrphanHold after its upload.
+		if oid, ok := strings.CutPrefix(rel, "lfs/verified/"); ok {
+			known[prefix+rel] = true
+			known[prefix+"lfs/"+oid] = true
 		}
 	}
+	return true
 }
