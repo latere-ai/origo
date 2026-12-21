@@ -255,13 +255,18 @@ func (b *BreakerStore) Wait(ctx context.Context, c Class, poll, limit time.Durat
 // classify turns into the result label and the breaker's verdict. A
 // call the caller's own context ended is neither a success nor a
 // failure toward the breaker: the bucket did not fail it, and a client
-// that went away says nothing about the bucket.
+// that went away says nothing about the bucket. The probe of an open
+// breaker is the exception: the breaker admits nothing until it reports,
+// so a probe the caller ended counts as a failed one and the next window
+// admits another.
 func (b *BreakerStore) call(ctx context.Context, op, key string, fn func(context.Context) error) error {
 	br := b.breaker(opClass(op))
 	if !br.Allow() {
 		b.ops.Inc(map[string]string{"op": op, "result": "error"})
 		return &OpError{Op: op, Key: key, Err: ErrStorageOpen}
 	}
+	// Only the probe is admitted while the breaker is half-open.
+	probe := br.State() == circuitbreaker.HalfOpen
 	parent := ctx
 	ctx, end := tracing.Start(ctx, op)
 	defer end()
@@ -274,7 +279,7 @@ func (b *BreakerStore) call(ctx context.Context, op, key string, fn func(context
 		br.RecordSuccess()
 		return err
 	}
-	if parent.Err() == nil {
+	if probe || parent.Err() == nil {
 		br.RecordFailure()
 	}
 	return &OpError{Op: op, Key: key, Err: err}

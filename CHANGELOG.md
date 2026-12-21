@@ -25,6 +25,11 @@ committed: the commit log already holds that.
   these on its own; now the refusal names the reference and the reason,
   and no part of the push lands.
 
+- **A node recovers from a storage outage whoever asks first.** After an
+  outage one request at a time tests the bucket. A client that went away
+  during that request left the node refusing storage until it restarted;
+  the node now tests again 30 seconds later.
+
 ## v0.17.3 - 2026-12-12
 
 ### Changed

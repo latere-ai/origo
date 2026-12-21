@@ -102,7 +102,10 @@ closed, 1 open, 2 half-open, and `OrigoBreakerOpen` (spec 011) fires.
 A call the caller's own context ended counts toward neither side of
 the breaker: the bucket did not fail it. Only a failure the wrapper's
 own deadline or the store itself produced counts, so the canceled
-fetches of a busy node cannot open its read breaker.
+fetches of a busy node cannot open its read breaker. The probe of an
+open breaker is the exception: nothing else is admitted until it
+reports, so a probe its caller ended counts as a failed one and the
+breaker opens for another window.
 
 `origo_storage_ops_total{op,result}` is recorded on every call, a
 refusal under an open breaker included, which counts

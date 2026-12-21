@@ -320,6 +320,38 @@ func TestCallerCancellationIsNotCounted(t *testing.T) {
 	}
 }
 
+// TestCancelledProbeAdmitsAnother: a probe whose caller went away reopens
+// the breaker for one window, and the call after that window is the next
+// probe, which closes the breaker over a bucket that answers.
+func TestCancelledProbeAdmitsAnother(t *testing.T) {
+	mem := NewMemStore()
+	clock := newFakeClock()
+	store := NewBreakerStore(BreakerOptions{Store: mem, Clock: clock, Threshold: 1})
+	mem.SetFault(func(string, string) error { return errors.New("down") })
+	if _, err := store.Head(context.Background(), "k"); err == nil || store.State(ClassRead) != circuitbreaker.Open {
+		t.Fatalf("a failed call: %v, the breaker is %v", err, store.State(ClassRead))
+	}
+	mem.SetFault(nil)
+	clock.Advance(BreakerOpenFor)
+	mem.SetLatency(time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
+	defer cancel()
+	if _, err := store.Head(ctx, "k"); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("the cancelled probe: %v", err)
+	}
+	mem.SetLatency(0)
+	if _, err := store.Head(context.Background(), "k"); !errors.Is(err, ErrStorageOpen) {
+		t.Fatalf("a call within the next window: %v", err)
+	}
+	clock.Advance(BreakerOpenFor)
+	if _, err := store.Head(context.Background(), "k"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("the probe after it: %v", err)
+	}
+	if store.State(ClassRead) != circuitbreaker.Closed {
+		t.Fatalf("the breaker is %v over a bucket that answers", store.State(ClassRead))
+	}
+}
+
 // TestWaitPollsTheWriteBreaker covers Wait: admitted at once when the
 // breaker is closed, admitted once the window passes under the fake
 // clock, refused with ErrStorageOpen when the limit passes first, and
