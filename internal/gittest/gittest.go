@@ -104,7 +104,7 @@ func (s *Source) commitEnv() []string {
 }
 
 // run runs git in the source with the commit environment.
-func (s *Source) run(stdin []byte, args ...string) string {
+func (s *Source) run(stdin []byte, args ...string) {
 	s.t.Helper()
 	cmd := exec.CommandContext(context.Background(), "git", args...)
 	cmd.Dir = s.Dir
@@ -112,12 +112,11 @@ func (s *Source) run(stdin []byte, args ...string) string {
 	if stdin != nil {
 		cmd.Stdin = bytes.NewReader(stdin)
 	}
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
 		s.t.Fatalf("git %s: %v: %s", strings.Join(args, " "), err, stderr.String())
 	}
-	return strings.TrimSpace(stdout.String())
 }
 
 // Commit writes a file with content and commits it on the current branch,

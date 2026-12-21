@@ -387,7 +387,7 @@ func (h *Handler) batch(w http.ResponseWriter, r *http.Request) {
 	}
 	out := batchResponse{Transfer: BasicTransfer, Objects: make([]responseObject, 0, len(req.Objects))}
 	for _, o := range req.Objects {
-		out.Objects = append(out.Objects, h.answer(w, r, id, act, o, held))
+		out.Objects = append(out.Objects, h.answer(r, id, act, o, held))
 	}
 	write(w, http.StatusOK, out)
 }
@@ -443,7 +443,7 @@ func containsBasic(transfers []string) bool {
 // answer builds one object of the batch response. A malformed object is
 // a per-object 400; a storage failure a per-object 503, so one bad
 // object does not lose the rest of the batch.
-func (h *Handler) answer(w http.ResponseWriter, r *http.Request, id string, act auth.Action, o requestObject, held map[string]bool) responseObject {
+func (h *Handler) answer(r *http.Request, id string, act auth.Action, o requestObject, held map[string]bool) responseObject {
 	res := responseObject{OID: o.OID, Size: o.Size}
 	if !validOID(o.OID) || o.Size < 0 {
 		res.Error = &objectError{Code: http.StatusBadRequest, Message: contract.Sentence(contract.CodeInvalid)}

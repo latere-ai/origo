@@ -115,10 +115,10 @@ func (m *Manager) repack(ctx context.Context, r *repo.Repo) ([]string, error) {
 	if m.beforeRepack != nil {
 		m.beforeRepack(r.ID)
 	}
-	if _, err := m.run(ctx, r.Dir, "repack", "--geometric=2", "--write-midx", "--write-bitmap-index"); err != nil {
+	if err := m.run(ctx, r.Dir, "repack", "--geometric=2", "--write-midx", "--write-bitmap-index"); err != nil {
 		return nil, err
 	}
-	if _, err := m.run(ctx, r.Dir, "fsck", "--connectivity-only", "--no-progress"); err != nil {
+	if err := m.run(ctx, r.Dir, "fsck", "--connectivity-only", "--no-progress"); err != nil {
 		if errors.Is(err, errNoSlot) {
 			return nil, err
 		}
@@ -194,8 +194,7 @@ func (m *Manager) swapPacks(ctx context.Context, r *repo.Repo, ix *wal.Index) er
 	if len(ix.Packs) == 0 {
 		return nil
 	}
-	_, err = m.run(ctx, r.Dir, "multi-pack-index", "write", "--bitmap")
-	return err
+	return m.run(ctx, r.Dir, "multi-pack-index", "write", "--bitmap")
 }
 
 // packBase reads the pack a file under objects/pack belongs to:
@@ -217,13 +216,14 @@ func packBase(name string) (string, bool) {
 // run is one git subprocess of the run: it takes a slot of the
 // subprocess semaphore (spec 012) first, and a wait longer than SlotWait
 // skips the run rather than holding a slot the requests need.
-func (m *Manager) run(ctx context.Context, dir string, args ...string) ([]byte, error) {
+func (m *Manager) run(ctx context.Context, dir string, args ...string) error {
 	if m.slots != nil {
 		release, ok := m.slots.Acquire(ctx, SlotWait)
 		if !ok {
-			return nil, errNoSlot
+			return errNoSlot
 		}
 		defer release()
 	}
-	return m.git.Run(ctx, dir, nil, args...)
+	_, err := m.git.Run(ctx, dir, nil, args...)
+	return err
 }
