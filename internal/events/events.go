@@ -220,11 +220,10 @@ type envelope struct {
 // Membership is the live set of spec 005 as the repair sweep reads it:
 // when each node was last heard, by heartbeat or by an announcement
 // that carried a valid MAC. A nil Membership reports every other node
-// as never heard, which is the single-node case and the state before
-// spec 005 lands.
+// as never heard.
 type Membership interface {
-	// LastHeard reports when node was last heard and false when it was
-	// never heard since this node started.
+	// LastHeard reports when node was last heard, however long ago, and
+	// false when it was never heard since this node started.
 	LastHeard(node string) (time.Time, bool)
 }
 

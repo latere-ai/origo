@@ -12,13 +12,13 @@ import (
 // newEvents builds the push event dispatcher of spec 008 from the
 // configuration and registers its loops. With ORIGO_EVENTS_URL unset the
 // dispatcher is off: Enqueue and Emit do nothing and Run only waits.
-// The live set is nil until spec 005 wires its membership, so every
-// other node's journals count as never heard, which is the single-node
-// case the Design names.
+// The live set of spec 005 tells the repair sweep which nodes' journals
+// are nobody's: those of a node not heard for ORIGO_REPAIR_UNHEARD.
 func (n *node) newEvents() error {
 	d, err := events.New(events.Options{
 		Log: n.log, Node: n.cfg.NodeName, URL: n.cfg.EventsURL, Secret: n.cfg.EventsSecret,
 		Client:         &http.Client{Transport: outboundTransport(), Timeout: events.DeliveryTimeout},
+		Members:        n.set,
 		RepairInterval: n.cfg.RepairInterval, RepairUnheard: n.cfg.RepairUnheard,
 		Metrics: n.metrics, Logger: n.logger, Failpoint: n.failpoint,
 	})

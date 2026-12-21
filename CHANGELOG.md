@@ -34,6 +34,10 @@ committed: the commit log already holds that.
   The node that took the push keeps the event and writes it on the retry
   schedule, whatever later pushes of the repository did.
 
+- **`ORIGO_REPAIR_UNHEARD` decides when a node takes over another's
+  events.** Every node had read the event journals of every other node on
+  each repair, live or not.
+
 ## v0.17.3 - 2026-12-12
 
 ### Changed

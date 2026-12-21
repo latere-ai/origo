@@ -391,8 +391,12 @@ func TestMembershipByHeartbeat(t *testing.T) {
 	if got := gossips[0].set.Live(); !slices.Equal(got, []string{"origod-0", "origod-1"}) {
 		t.Fatalf("60 seconds quiet: %v", got)
 	}
-	if _, ok := gossips[0].set.LastHeard("origod-2"); ok {
-		t.Fatal("a dropped node is still heard")
+	// The time it was last heard outlives its place in the live set.
+	if at, ok := gossips[0].set.LastHeard("origod-2"); !ok || !at.Equal(clk.Now().Add(-Window)) {
+		t.Fatalf("LastHeard of a dropped node = %v %v", at, ok)
+	}
+	if _, ok := gossips[0].set.LastHeard("origod-9"); ok {
+		t.Fatal("a node that never spoke was heard")
 	}
 	// A node with no peers holds its own name and nothing else, sends
 	// nothing, and drops what arrives.

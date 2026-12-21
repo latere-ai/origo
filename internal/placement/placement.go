@@ -55,7 +55,9 @@ func Rank(nodes []string, id string) []string {
 
 // Set is the live node set: the names heard, by heartbeat or by an
 // announcement that carried a valid MAC, in the last Window, plus the
-// node's own name, which is always in it.
+// node's own name, which is always in it. It keeps the time of every
+// name it ever heard, because the event repair of spec 008 waits longer
+// than the window.
 type Set struct {
 	self string
 	now  func() time.Time
@@ -85,8 +87,8 @@ func (s *Set) Heard(name string, at time.Time) {
 	}
 }
 
-// LastHeard reports when name was last heard. The node's own name is
-// heard now; a name outside the window is reported with false.
+// LastHeard reports when name was last heard, however long ago, and false
+// when it never was. The node's own name is heard now.
 func (s *Set) LastHeard(name string) (time.Time, bool) {
 	if name == s.self {
 		return s.now(), true
@@ -94,10 +96,7 @@ func (s *Set) LastHeard(name string) (time.Time, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	at, ok := s.heard[name]
-	if !ok || s.now().Sub(at) >= Window {
-		return time.Time{}, false
-	}
-	return at, true
+	return at, ok
 }
 
 // Live lists the live names in lexical order, the node's own first
@@ -112,8 +111,6 @@ func (s *Set) Live() []string {
 		}
 		if now.Sub(at) < Window {
 			out = append(out, name)
-		} else {
-			delete(s.heard, name)
 		}
 	}
 	s.mu.Unlock()
