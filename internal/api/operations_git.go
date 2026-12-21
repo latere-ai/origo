@@ -509,7 +509,7 @@ func (o *operation) mergeTree(commit, base, ours, theirs string) (string, error)
 		if f == "" {
 			break
 		}
-		if !contains(paths, f) {
+		if !slices.Contains(paths, f) {
 			paths = append(paths, f)
 		}
 	}
@@ -525,10 +525,6 @@ func (o *operation) reparent(rev, base string) (string, error) {
 		return "", err
 	}
 	return o.commitTree(tree, "merge side of "+rev, base)
-}
-
-func contains(list []string, v string) bool {
-	return slices.Contains(list, v)
 }
 
 // pick applies the request's commits in order onto the branch, one
@@ -680,7 +676,7 @@ func (o *operation) finish(tip string, expectedHead *string) {
 // of the same change would send. A tip the log already holds (a
 // fast-forward merge) has no pack at all.
 func (o *operation) pack(tip string) (wal.Body, error) {
-	if contains(o.haves, tip) {
+	if slices.Contains(o.haves, tip) {
 		return wal.Body{}, nil
 	}
 	var revs strings.Builder

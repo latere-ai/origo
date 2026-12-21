@@ -365,7 +365,7 @@ func (h *Handler) batch(w http.ResponseWriter, r *http.Request) {
 	}
 	// An empty transfers list means basic; any list must name it,
 	// because it is the one adapter this spec serves.
-	if len(req.Transfers) > 0 && !containsBasic(req.Transfers) {
+	if len(req.Transfers) > 0 && !slices.Contains(req.Transfers, BasicTransfer) {
 		h.logger.InfoContext(r.Context(), "lfs batch refused", "path", r.URL.Path, "reason", "no transfer adapter in common", "transfers", strings.Join(req.Transfers, ","))
 		h.fail(w, r, contract.Refuse(http.StatusBadRequest, contract.CodeInvalid, nil))
 		return
@@ -434,10 +434,6 @@ func (h *Handler) held(r *http.Request, id string, o requestObject) (bool, error
 		return false, err
 	}
 	return m.Size == o.Size, nil
-}
-
-func containsBasic(transfers []string) bool {
-	return slices.Contains(transfers, BasicTransfer)
 }
 
 // answer builds one object of the batch response. A malformed object is

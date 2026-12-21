@@ -490,9 +490,6 @@ func TestRetryAfterIsWholeSecondsAtLeastOne(t *testing.T) {
 			t.Errorf("RetryAfterSeconds(%s) = %d, want %d", c.in, got, c.want)
 		}
 	}
-	if itoa(0) != "0" || itoa(1205) != "1205" {
-		t.Error("itoa")
-	}
 }
 
 // TestOptionsTakeTheSpecsValues proves every knob falls back to the

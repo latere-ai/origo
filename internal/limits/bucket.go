@@ -5,6 +5,7 @@ package limits
 
 import (
 	"net/http"
+	"strconv"
 	"time"
 
 	"latere.ai/x/pkg/ratelimit"
@@ -70,8 +71,8 @@ func (l *Limits) Middleware(next http.Handler) http.Handler {
 		}
 		a := l.buckets.Allow(subject)
 		if a.PerMinute > 0 {
-			w.Header().Set(contract.HeaderRateLimit, itoa(a.PerMinute))
-			w.Header().Set(contract.HeaderRateRemaining, itoa(a.Remaining))
+			w.Header().Set(contract.HeaderRateLimit, strconv.Itoa(a.PerMinute))
+			w.Header().Set(contract.HeaderRateRemaining, strconv.Itoa(a.Remaining))
 		}
 		if !a.OK {
 			l.Refused(LimitSubject)

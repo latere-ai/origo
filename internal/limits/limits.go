@@ -19,6 +19,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"time"
 
 	pkgmetrics "latere.ai/x/pkg/metrics"
@@ -246,25 +247,10 @@ func RetryAfterSeconds(d time.Duration) int {
 // Retry-After in whole seconds, and the limit that refused.
 func WriteRateLimited(w http.ResponseWriter, limit string, retryAfter time.Duration) {
 	after := RetryAfterSeconds(retryAfter)
-	w.Header().Set("Retry-After", itoa(after))
+	w.Header().Set("Retry-After", strconv.Itoa(after))
 	contract.Write(w, http.StatusTooManyRequests, contract.CodeRateLimited, map[string]any{
 		"limit": limit, "retry_after": after,
 	})
-}
-
-// itoa keeps the header free of the fmt package on a hot path.
-func itoa(n int) string {
-	if n == 0 {
-		return "0"
-	}
-	var b [20]byte
-	i := len(b)
-	for n > 0 {
-		i--
-		b[i] = byte('0' + n%10)
-		n /= 10
-	}
-	return string(b[i:])
 }
 
 // Acquire takes one subprocess slot for a transport with no response
