@@ -164,7 +164,7 @@ None of these needs a token.
 
 | Method | Path | Action | What it does |
 |---|---|---|---|
-| POST | `/v1/repos` | `repo.admin` | create a repository with the id, owner, slug, and optional `default_branch` (`main` if absent) you send. 201 with the repository; 409 `repo_exists` when the id or the name is taken |
+| POST | `/v1/repos` | `repo.admin` | create a repository with the id, owner, slug, and optional `default_branch` (`main` if absent) you send. 201 with the repository; 409 `repo_exists` when the id or the name is taken. After a 503, send the same request again: it finishes the first |
 | GET | `/v1/repos` | `repo.list` | with `?cursor=&limit=`, the repositories the caller may see, a page at a time; with `?owner=&slug=`, the one repository of that name (action `repo.read`) |
 | GET | `/v1/repos/{id}` | `repo.read` | the repository: `id`, `owner`, `slug`, `default_branch`, `size_bytes`, `head`, `updated_at`, `pushed_at`, `frozen_at`, `verified_at`, `verified_equal` |
 | PATCH | `/v1/repos/{id}` | `repo.rename` to change `owner` or `slug`, `repo.admin` to change `default_branch`, both to change both | change any of `owner`, `slug`, `default_branch`. The current `owner` and `slug` sent back beside a new `default_branch` are no change of name, and ask `repo.admin` alone |

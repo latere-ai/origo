@@ -74,10 +74,21 @@ func (l *Log) metaKey(id string) string { return l.key(id, "meta") }
 
 func (l *Log) nameKey(owner, slug string) string { return l.prefix + "names/" + owner + "/" + slug }
 
+// settleTimeout bounds the writes that name a repository. Its metadata,
+// its name, and its index agree only when all of them landed, so they
+// outlive the request that asked for them.
+const settleTimeout = time.Minute
+
+// settle is ctx without the caller's cancellation, for those writes.
+func settle(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), settleTimeout)
+}
+
 // CreateRepo records a new repository: its metadata, the name that
 // resolves to it, and index/0 with HEAD on the default branch. Every
 // object is created by create-if-absent, so a second create of the same
-// id answers ErrExists and a taken name answers ErrNameTaken.
+// id answers ErrExists and a taken name answers ErrNameTaken. A create
+// that failed between its writes is finished by the same create.
 func (l *Log) CreateRepo(ctx context.Context, m Meta, defaultBranch string) (*Index, error) {
 	if !ValidID(m.ID) || !ValidLabel(m.Owner) || !ValidLabel(m.Slug) || !ValidRefName("refs/heads/"+defaultBranch) {
 		return nil, errors.New("wal: invalid repository id, owner, slug, or default branch")
@@ -88,13 +99,25 @@ func (l *Log) CreateRepo(ctx context.Context, m Meta, defaultBranch string) (*In
 	if err != nil {
 		return nil, err
 	}
-	if _, err := l.store.Create(ctx, l.metaKey(m.ID), BytesBody(data)); err != nil {
+	ctx, cancel := settle(ctx)
+	defer cancel()
+	if _, err := l.store.Create(ctx, l.metaKey(m.ID), BytesBody(data)); errors.Is(err, ErrExists) {
+		if half, herr := l.halfMade(ctx, m); herr != nil {
+			return nil, herr
+		} else if !half {
+			return nil, err
+		}
+	} else if err != nil {
 		return nil, err
 	}
-	if _, err := l.store.Create(ctx, l.nameKey(m.Owner, m.Slug), BytesBody([]byte(m.ID))); err != nil {
-		_ = l.store.Delete(ctx, l.metaKey(m.ID))
-		if errors.Is(err, ErrExists) {
-			return nil, ErrNameTaken
+	if err := l.claimName(ctx, m.ID, m.Owner, m.Slug); err != nil {
+		// Only a taken name frees the id. After any other failure the
+		// metadata stays for the create that finishes this one, which may
+		// be running already.
+		if errors.Is(err, ErrNameTaken) {
+			if derr := l.store.Delete(ctx, l.metaKey(m.ID)); derr != nil {
+				l.logger.WarnContext(ctx, "metadata of a refused create not removed", "repo", m.ID, "error", derr)
+			}
 		}
 		return nil, err
 	}
@@ -103,11 +126,49 @@ func (l *Log) CreateRepo(ctx context.Context, m Meta, defaultBranch string) (*In
 	if err != nil {
 		return nil, err
 	}
-	if _, err := l.store.Create(ctx, l.key(m.ID, IndexKey(0)), BytesBody(body)); err != nil && !errors.Is(err, ErrExists) {
+	if _, err := l.store.Create(ctx, l.key(m.ID, IndexKey(0)), BytesBody(body)); errors.Is(err, ErrExists) {
+		// The same create finished first; its index is the repository's.
+		if ix, err = l.ReadIndex(ctx, m.ID, 0); err != nil {
+			return nil, err
+		}
+	} else if err != nil {
 		return nil, err
 	}
 	l.writeHint(ctx, m.ID, 0)
 	return ix, nil
+}
+
+// halfMade reports whether the metadata held under m's id is what a create
+// of the same repository by the same subject left before it wrote an
+// index. The tombstone of a purge has no index either and is none.
+func (l *Log) halfMade(ctx context.Context, m Meta) (bool, error) {
+	held, err := l.ReadMeta(ctx, m.ID)
+	if err != nil {
+		return false, err
+	}
+	if held.Owner != m.Owner || held.Slug != m.Slug || held.Creator != m.Creator || held.PurgedAt != nil {
+		return false, nil
+	}
+	_, found, err := l.highestIndex(ctx, m.ID)
+	return !found && err == nil, err
+}
+
+// claimName points owner/slug at id by create-if-absent, or answers
+// ErrNameTaken. A name that already points at id is id's own, left by a
+// create or a rename that failed after it.
+func (l *Log) claimName(ctx context.Context, id, owner, slug string) error {
+	_, err := l.store.Create(ctx, l.nameKey(owner, slug), BytesBody([]byte(id)))
+	if !errors.Is(err, ErrExists) {
+		return err
+	}
+	holder, err := l.Resolve(ctx, owner, slug)
+	if err != nil {
+		return err
+	}
+	if holder != id {
+		return ErrNameTaken
+	}
+	return nil
 }
 
 // ReadMeta fetches a repository's metadata, or ErrNotFound.
@@ -148,7 +209,8 @@ func (l *Log) WriteMeta(ctx context.Context, m *Meta) error {
 
 // Rename moves a repository to a new owner/slug. The new name is claimed
 // first by create-if-absent, so two renames onto one name cannot both
-// succeed; the old name answers 404 once the alias is gone.
+// succeed; the old name answers 404 once the alias is gone. A rename that
+// failed between its writes is finished by the same rename.
 func (l *Log) Rename(ctx context.Context, id, owner, slug string) (*Meta, error) {
 	if !ValidLabel(owner) || !ValidLabel(slug) {
 		return nil, errors.New("wal: invalid owner or slug")
@@ -160,10 +222,9 @@ func (l *Log) Rename(ctx context.Context, id, owner, slug string) (*Meta, error)
 	if m.Owner == owner && m.Slug == slug {
 		return m, nil
 	}
-	if _, err := l.store.Create(ctx, l.nameKey(owner, slug), BytesBody([]byte(id))); err != nil {
-		if errors.Is(err, ErrExists) {
-			return nil, ErrNameTaken
-		}
+	ctx, cancel := settle(ctx)
+	defer cancel()
+	if err := l.claimName(ctx, id, owner, slug); err != nil {
 		return nil, err
 	}
 	old := *m

@@ -64,6 +64,11 @@ committed: the commit log already holds that.
   could leave the request, and every later one for that repository on that
   node, waiting for good.
 
+- **A create or a rename that failed half way can be sent again.** Both
+  finish now when the caller goes away, and after a storage failure the
+  same request completes the first one. It had answered 409, or left the
+  name taken by a repository that did not exist.
+
 ## v0.17.3 - 2026-12-12
 
 ### Changed
