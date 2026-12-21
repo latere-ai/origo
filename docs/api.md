@@ -362,6 +362,7 @@ assume the defaults.
 | compaction on request | once an hour | per repository |
 | repository size | 50 GiB, or the endpoint's `quota_bytes` | per repository, the log plus LFS objects |
 | one push | 2 GiB | per push |
+| one LFS object | 5 GiB | per object |
 | references | 100 000 | per repository |
 | one read | 30 seconds | per request |
 | blob without a `Range` | 50 MiB | per request |

@@ -55,6 +55,11 @@ committed: the commit log already holds that.
   whole push in before it locks the repository, so clones, fetches and
   other pushes go on while one client is still sending.
 
+- **An LFS object of more than 5 GiB is refused before its upload.** The
+  bucket takes no larger one, so the upload had failed at its end. The
+  answer is a 413 for that object, and the quota of a batch is measured
+  over the objects that can be uploaded.
+
 ## v0.17.3 - 2026-12-12
 
 ### Changed

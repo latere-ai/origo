@@ -47,6 +47,10 @@ const (
 	// ObjectContentType is the type an upload is pinned to: the presigned
 	// PUT signs it, so an upload of another type is refused by the store.
 	ObjectContentType = "application/octet-stream"
+	// MaxObjectBytes is the largest object an upload action is given for:
+	// what the store takes in one PUT, the only transfer the basic adapter
+	// makes.
+	MaxObjectBytes = 5 << 30
 	// DocumentationURL is the documentation_url of every LFS error body.
 	DocumentationURL = "https://github.com/latere-ai/origo/blob/main/specs/010-lfs.md"
 	// BasicTransfer is the one transfer adapter this spec serves.
@@ -473,6 +477,11 @@ func (h *Handler) answer(w http.ResponseWriter, r *http.Request, id string, act 
 		res.Error = &objectError{Code: http.StatusServiceUnavailable, Message: contract.Sentence(contract.CodeStorageUnavailable)}
 		return res
 	}
+	if o.Size > MaxObjectBytes {
+		h.logger.InfoContext(r.Context(), "lfs object too large", "repo", id, "oid", o.OID, "bytes", o.Size, "max", int64(MaxObjectBytes))
+		res.Error = &objectError{Code: http.StatusRequestEntityTooLarge, Message: contract.Sentence(contract.CodeOverQuota)}
+		return res
+	}
 	// The PUT is signed with the length and the type, so the store
 	// refuses an upload of another size or type; the action names the
 	// type because the basic transfer sends exactly the headers the
@@ -517,11 +526,12 @@ func verifyHeader(r *http.Request) map[string]string {
 // the bytes the log holds plus the bytes under lfs/ plus the sizes of
 // the objects the batch would upload, against the authorizer's
 // quota_bytes. An object the store holds is in the lfs/ sum already
-// and adds nothing.
+// and adds nothing, and neither does one past MaxObjectBytes, which gets
+// no upload action.
 func (h *Handler) withinQuota(w http.ResponseWriter, r *http.Request, id string, size int64, d auth.Decision, objects []requestObject, held map[string]bool) bool {
 	var addition int64
 	for _, o := range objects {
-		if o.Size > 0 && !held[o.OID] {
+		if o.Size > 0 && o.Size <= MaxObjectBytes && !held[o.OID] {
 			addition += o.Size
 		}
 	}

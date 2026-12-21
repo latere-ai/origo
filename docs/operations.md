@@ -255,7 +255,8 @@ log holds plus the objects under the repository's `lfs/` prefix, so a
 compaction lowers it and deleting LFS objects lowers it. A push past
 the limit is refused in git's own output with `over_quota` and nothing
 is written; the node's log line for it carries the figures. A single
-push is at most 2 GiB whatever the quota says.
+push is at most 2 GiB and a single LFS object at most 5 GiB, whatever the
+quota says.
 
 `origo_rate_limited_total{limit}` counts the refusals: `subject` for
 the rate, `subprocesses` for the slots. A rising `subprocesses` figure

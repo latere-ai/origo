@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -433,6 +434,35 @@ func TestUploadOverQuota(t *testing.T) {
 	}
 	// A download batch is not bounded by the quota.
 	decodeBatch(t, e.do("POST", batchPath, fmt.Sprintf(`{"operation":"download","objects":[{"oid":%q,"size":600}]}`, unverified)))
+}
+
+// TestUploadRefusesAnObjectPastTheBound: an object larger than one PUT of
+// the store is a 413 of its own with no upload action, and the sizes
+// beside it are measured against the quota whatever it declares.
+func TestUploadRefusesAnObjectPastTheBound(t *testing.T) {
+	e := newEnv(t)
+	e.authz.decision = auth.Decision{Allow: true, QuotaBytes: 2 * MaxObjectBytes}
+	small, large := oidOf([]byte("small")), oidOf([]byte("large"))
+	batch := func(first, second int64) *httptest.ResponseRecorder {
+		return e.do("POST", batchPath, fmt.Sprintf(`{"operation":"upload","objects":[{"oid":%q,"size":%d},{"oid":%q,"size":%d}]}`, small, first, large, second))
+	}
+	res := decodeBatch(t, batch(MaxObjectBytes, MaxObjectBytes))
+	for i, o := range res.Objects {
+		if _, ok := o.Actions["upload"]; !ok || o.Error != nil {
+			t.Errorf("object %d at the bound: %+v", i, o)
+		}
+	}
+	for _, size := range []int64{MaxObjectBytes + 1, math.MaxInt64} {
+		res := decodeBatch(t, batch(4, size))
+		if _, ok := res.Objects[0].Actions["upload"]; !ok {
+			t.Errorf("the object beside one of %d bytes: %+v", size, res.Objects[0])
+		}
+		if o := res.Objects[1]; len(o.Actions) != 0 || o.Error == nil || o.Error.Code != http.StatusRequestEntityTooLarge || o.Error.Message != contract.Sentence(contract.CodeOverQuota) {
+			t.Errorf("an object of %d bytes: %+v", size, o)
+		}
+	}
+	e.authz.decision = auth.Decision{Allow: true, QuotaBytes: 1000}
+	decodeError(t, batch(1001, math.MaxInt64), contract.Refuse(http.StatusRequestEntityTooLarge, contract.CodeOverQuota, nil))
 }
 
 // TestUploadSkipsAnObjectTheStoreHolds is the batch API's rule for an
