@@ -73,8 +73,7 @@ const (
 
 // Slots is the subprocess semaphore of spec 012, shared by the handlers
 // and compaction. Acquire takes one slot, waiting at most d, and reports
-// false when none came free in time. Nil takes no slot, which is every
-// node until spec 012 lands.
+// false when none came free in time. Nil takes no slot.
 type Slots interface {
 	Acquire(ctx context.Context, d time.Duration) (release func(), ok bool)
 }

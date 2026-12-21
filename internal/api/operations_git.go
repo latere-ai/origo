@@ -217,7 +217,7 @@ func (o *operation) git(stdin io.Reader, args ...string) ([]byte, error) {
 	return o.runGit(o.command(nil, args...), stdin, args)
 }
 
-// index runs one git update-index. The command insists on a work tree
+// updateIndex runs one git update-index. The command insists on a work tree
 // whatever it is asked to do, and the copy is bare, so it is given the
 // operation's own empty directory: nothing is read from it and the
 // index is the only thing the call changes.
