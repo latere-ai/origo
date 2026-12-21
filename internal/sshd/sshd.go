@@ -224,8 +224,8 @@ func New(o Options) (*Server, error) {
 
 // Serve accepts connections until ctx ends or the listener fails, then
 // waits for the connections in flight. A git push is as long as its
-// pack, so nothing is cut short here; the node's grace period bounds
-// the wait.
+// pack, so the end of ctx stops the listener and no operation; the node's
+// grace period bounds the wait.
 func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 	go func() {
 		<-ctx.Done()
@@ -243,7 +243,7 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 			}
 			return fmt.Errorf("ssh listener: %w", err)
 		}
-		s.conns.Go(func() { s.handle(ctx, conn) })
+		s.conns.Go(func() { s.handle(context.WithoutCancel(ctx), conn) })
 	}
 }
 
@@ -253,9 +253,6 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 // rejected key queries do not all count toward it, so the bound is
 // enforced where a key is resolved.
 func (s *Server) connConfig(ctx context.Context, nc net.Conn) *ssh.ServerConfig {
-	// A lookup is not cut short by the listener's stop: the drain lets a
-	// connection in flight finish.
-	ctx = context.WithoutCancel(ctx)
 	var lookups atomic.Int32
 	cfg := &ssh.ServerConfig{
 		ServerVersion:           ServerVersion,

@@ -393,3 +393,60 @@ func mustParseKey(t *testing.T, blob []byte) ssh.PublicKey {
 	}
 	return key
 }
+
+// TestSSHStopLetsAnOperationFinish: the end of the listener refuses new
+// connections, closes an idle one, and lets a running operation end by
+// itself, which is what Serve waits for.
+func TestSSHStopLetsAnOperationFinish(t *testing.T) {
+	f := newFixture(t)
+	f.create(repoA, "acme", "app")
+	idle := f.mustDial()
+	session, err := f.mustDial().NewSession()
+	if err != nil {
+		t.Fatal(err)
+	}
+	in, err := session.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := session.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := session.Start("git-upload-pack '/acme/app.git'"); err != nil {
+		t.Fatal(err)
+	}
+	// The advertisement is out, so git runs and waits for the client.
+	if _, err := io.ReadFull(out, make([]byte, 4)); err != nil {
+		t.Fatalf("no advertisement: %v", err)
+	}
+	stopped := make(chan struct{})
+	go func() { defer close(stopped); f.stop() }()
+	_ = idle.Wait()
+	if c, err := f.dial(); err == nil {
+		_ = c.Close()
+		t.Error("a stopped listener accepts a connection")
+	}
+	select {
+	case <-stopped:
+		t.Error("Serve returned while an operation ran")
+	default:
+	}
+	if _, err := io.WriteString(in, "0000"); err != nil {
+		t.Fatal(err)
+	}
+	if err := in.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.Copy(io.Discard, out); err != nil {
+		t.Fatal(err)
+	}
+	if err := session.Wait(); err != nil {
+		t.Errorf("the operation in flight: %v", err)
+	}
+	select {
+	case <-stopped:
+	case <-time.After(20 * time.Second):
+		t.Fatal("Serve did not return after the last operation")
+	}
+}

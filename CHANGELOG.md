@@ -76,6 +76,10 @@ committed: the commit log already holds that.
 - **An LFS object that was verified stays.** A later `verify` with another
   size is still a 422, and now changes nothing in the repository.
 
+- **A clone or a push over SSH finishes when its node is replaced.** A
+  node that is told to stop waits up to 60 seconds for the sessions it
+  serves, as it does for requests over HTTPS.
+
 ## v0.17.3 - 2026-12-12
 
 ### Changed

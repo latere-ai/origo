@@ -761,8 +761,9 @@ func (n *node) ready(ctx context.Context) error {
 var errDraining = errors.New("draining")
 
 // run binds the listeners, serves until ctx ends or a listener fails, then
-// drains: unready first, the drain delay, the HTTP servers with the grace
-// period, the gossip socket, and the background loops last.
+// drains: unready first, the drain delay, the SSH listener and the HTTP
+// servers within one grace period, the gossip socket, and the background
+// loops last.
 func (n *node) run(ctx context.Context) error {
 	var lc net.ListenConfig
 	publicLn, err := lc.Listen(ctx, "tcp", n.cfg.PublicAddr)
@@ -809,13 +810,19 @@ func (n *node) run(ctx context.Context) error {
 	failed := make(chan error, 3)
 	go func() { failed <- serveHTTP(publicSrv, publicLn, "public") }()
 	go func() { failed <- serveHTTP(internalSrv, internalLn, "internal") }()
-	// The SSH listener stops with the run context, and its accept loop
-	// waits for the sessions in flight, so a clone is not cut short by a
-	// drain that has begun.
+	// The SSH listener stops with sshCtx, which ends after the drain delay
+	// and not with the run context. Its accept loop returns when the
+	// sessions in flight are done.
 	sshCtx, stopSSH := context.WithCancel(context.WithoutCancel(ctx))
 	defer stopSSH()
-	if sshLn != nil {
-		go func() { failed <- n.ssh.Serve(sshCtx, sshLn) }()
+	sshDone := make(chan struct{})
+	if sshLn == nil {
+		close(sshDone)
+	} else {
+		go func() {
+			defer close(sshDone)
+			failed <- n.ssh.Serve(sshCtx, sshLn)
+		}()
 	}
 
 	bgCtx, cancelBackground := context.WithCancel(context.WithoutCancel(ctx))
@@ -851,11 +858,13 @@ func (n *node) run(ctx context.Context) error {
 	graceCtx, cancelGrace := context.WithTimeout(shutdownCtx, gracePeriod)
 	defer cancelGrace()
 	errs := []error{runErr}
+	stopSSH()
 	errs = append(errs, publicSrv.Shutdown(graceCtx), internalSrv.Shutdown(graceCtx))
-	if sshLn != nil {
-		// Serve returns when its context ends and the sessions in flight
-		// are done; the error it reports is already on failed.
-		stopSSH()
+	// A clone or a push over SSH is waited for as one over HTTPS is.
+	select {
+	case <-sshDone:
+	case <-graceCtx.Done():
+		errs = append(errs, fmt.Errorf("ssh sessions still open: %w", graceCtx.Err()))
 	}
 	errs = append(errs, gossip.Close())
 	cancelBackground()

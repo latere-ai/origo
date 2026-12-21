@@ -58,6 +58,7 @@ type fixture struct {
 	authz     *authorizer.Server
 	set       *metrics.Set
 	addr      string
+	stop      func() // ends the listener and waits for its connections
 	client    ssh.Signer
 	clientKey crypto.PrivateKey
 	hosts     *HostKeys
@@ -236,7 +237,8 @@ func newFixture(t *testing.T, options ...fixtureOption) *fixture {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { defer close(done); _ = server.Serve(ctx, ln) }()
-	t.Cleanup(func() { cancel(); <-done })
+	stop := func() { cancel(); <-done }
+	t.Cleanup(stop)
 
 	clientKey := generateKey(t)
 	signer, err := ssh.NewSignerFromKey(clientKey)
@@ -245,7 +247,7 @@ func newFixture(t *testing.T, options ...fixtureOption) *fixture {
 	}
 	f := &fixture{
 		t: t, store: store, mem: mem, breakers: breakers, clock: clock, log: log, cache: cache, git: git, server: server,
-		keys: stub, authz: authz, set: set, addr: ln.Addr().String(), client: signer, clientKey: clientKey, hosts: hosts,
+		keys: stub, authz: authz, set: set, addr: ln.Addr().String(), stop: stop, client: signer, clientKey: clientKey, hosts: hosts,
 	}
 	f.register("u_7f3c")
 	return f
