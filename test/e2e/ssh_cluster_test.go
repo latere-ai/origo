@@ -92,8 +92,10 @@ func hostKeys(t *testing.T, port int) []string {
 		out, err := exec.CommandContext(t.Context(), "ssh-keyscan", "-T", "10", "-p", fmt.Sprint(port), "127.0.0.1").Output()
 		if err == nil {
 			for line := range strings.SplitSeq(strings.TrimSpace(string(out)), "\n") {
+				// Some versions of ssh-keyscan also print the port and the
+				// server's banner, in a line that starts with "#".
 				fields := strings.Fields(line)
-				if len(fields) == 3 {
+				if len(fields) == 3 && fields[0] != "#" {
 					lines = append(lines, fields[1]+" "+fields[2])
 				}
 			}
