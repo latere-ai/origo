@@ -10,6 +10,8 @@ committed: the commit log already holds that.
 
 ## Unreleased
 
+## v0.17.4 - 2026-12-22
+
 ### Fixed
 
 - **The weekly orphan sweep leaves a repository it cannot read alone.**
